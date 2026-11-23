@@ -189,7 +189,7 @@ export async function POST(request: Request) {
     )
   ) {
     return NextResponse.json(
-      { error: "Main consultant access requires an active organisation membership." },
+      { error: "Administrator access requires an active organisation membership." },
       { status: 403 },
     );
   }

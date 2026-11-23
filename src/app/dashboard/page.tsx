@@ -940,7 +940,7 @@ export default function DashboardPage() {
 
   return (
     <WorkspaceShell
-      eyebrow="Consultant Workspace"
+      eyebrow="Workspace"
       title="Overview"
       actions={
         <Link

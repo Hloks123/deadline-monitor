@@ -279,7 +279,7 @@ function WorkItemEditor({
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4 sm:grid-cols-2">
       <h3 className="text-base font-bold text-slate-900 sm:col-span-2">{item ? "Update work item" : `Add work for ${organisation.name}`}</h3>
-      {!item && trackers.length === 0 && <p className="text-sm text-amber-900 sm:col-span-2">Ask your main consultant to set up a work tracker before adding work.</p>}
+      {!item && trackers.length === 0 && <p className="text-sm text-amber-900 sm:col-span-2">Ask your Administrator to set up a work tracker before adding work.</p>}
       {!item && trackers.length > 0 && <label className="text-sm font-semibold text-slate-700">Work tracker<select required value={trackerId} onChange={(event) => setTrackerId(event.target.value)} className={fieldClass}>{trackers.map((tracker) => <option key={tracker.id} value={tracker.id}>{tracker.name}</option>)}</select></label>}
       <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Work item<input required maxLength={300} value={task} onChange={(event) => setTask(event.target.value)} className={fieldClass} /></label>
       <label className="text-sm font-semibold text-slate-700">Due date<input required type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} className={fieldClass} /></label>
@@ -788,7 +788,7 @@ export default function AssistantWorkspaceView() {
   if (state === "error") {
     return (
       <section role="alert" className="m-5 max-w-3xl rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-900">
-        {errorMessage} Refresh the page or contact your main consultant.
+        {errorMessage} Refresh the page or contact your Administrator.
       </section>
     );
   }
@@ -845,7 +845,7 @@ export default function AssistantWorkspaceView() {
       {!hasImportedData && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           Your client assignments are verified, but no operational data has been
-          imported for them yet. Ask your main consultant to import the client
+          imported for them yet. Ask your Administrator to import the client
           data from their browser.
         </p>
       )}

@@ -339,7 +339,7 @@ export async function POST(request: Request) {
   const uniqueOrganisationIds = [...new Set(organisationIds as string[])];
   if (role === "assistant_consultant" && !isMain) {
     return NextResponse.json(
-      { error: "Only the Main Consultant can invite Assistant Consultants." },
+      { error: "Only an Administrator can invite Assistant Consultants." },
       { status: 403 },
     );
   }

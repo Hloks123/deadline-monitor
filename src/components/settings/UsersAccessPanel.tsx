@@ -38,7 +38,7 @@ type AssignmentDraft = {
 
 const roleLabels: Record<string, string> = {
   administrator: "Administrator",
-  main_consultant: "Main consultant",
+  main_consultant: "Administrator",
   assistant_consultant: "Assistant Consultant",
 };
 
@@ -354,7 +354,7 @@ export default function UsersAccessPanel() {
           {busy ? "Working…" : "Send Invitation"}
         </button>
         <p className="self-center text-xs text-slate-500">
-          Main consultant access is provisioned only through a trusted platform workflow, never from this form.
+          Administrator access is provisioned only through a trusted platform workflow, never from this form.
         </p>
       </form>
 

@@ -15,7 +15,7 @@ const fieldClass =
   "mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-slate-900";
 
 const roleLabels: Record<string, string> = {
-  main_consultant: "Main consultant",
+  main_consultant: "Administrator",
   administrator: "Administrator",
   assistant_consultant: "Assistant Consultant",
 };

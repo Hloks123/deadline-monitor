@@ -315,7 +315,7 @@ export default function WorkspaceSidebar({
               </h2>
 
               <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-teal-400">
-                Consultant Workspace
+                Workspace
               </p>
 
             </div>
@@ -498,7 +498,7 @@ export default function WorkspaceSidebar({
               </p>
 
               <p className="mt-0.5 text-xs text-slate-400">
-                Consultant
+                Workspace
               </p>
 
             </div>

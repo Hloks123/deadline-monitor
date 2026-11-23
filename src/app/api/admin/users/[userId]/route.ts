@@ -76,7 +76,7 @@ export async function PATCH(
   if (roleLookupError) return safeBackendFailure();
   if (mainRole) {
     return NextResponse.json(
-      { error: "Main consultant access cannot be changed through this workflow." },
+      { error: "Administrator access cannot be changed through this workflow." },
       { status: 403 },
     );
   }
@@ -121,7 +121,7 @@ export async function PATCH(
   ) {
     if (input.role === "assistant_consultant" && !isMainConsultant(auth.access)) {
       return NextResponse.json(
-        { error: "Only the Main Consultant can manage Assistant Consultant assignments." },
+        { error: "Only an Administrator can manage Assistant Consultant assignments." },
         { status: 403 },
       );
     }
@@ -235,7 +235,7 @@ export async function PATCH(
   ) {
     if (!isMainConsultant(auth.access)) {
       return NextResponse.json(
-        { error: "Only the main consultant can manage administrator access." },
+        { error: "Only an Administrator can manage Administrator access." },
         { status: 403 },
       );
     }

@@ -6,10 +6,14 @@ export type WorkspaceMembershipRole =
 export type TargetWorkspaceRole =
   | "Workspace Manager"
   | "Workspace Member"
-  | "Assistant Consultant";
+  | "Assistant Consultant"
+  | "Administrator";
 
 export function getWorkspaceRoleLabel(role: string): TargetWorkspaceRole | string {
   switch (role) {
+    case "main_consultant":
+    case "administrator":
+      return "Administrator";
     case "client_administrator":
       return "Workspace Manager";
     case "client_user":

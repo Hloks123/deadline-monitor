@@ -242,7 +242,8 @@ test("legacy client membership values map to target Workspace role labels", () =
   assert.equal(getWorkspaceRoleLabel("client_administrator"), "Workspace Manager");
   assert.equal(getWorkspaceRoleLabel("client_user"), "Workspace Member");
   assert.equal(getWorkspaceRoleLabel("assistant_consultant"), "Assistant Consultant");
-  assert.equal(getWorkspaceRoleLabel("administrator"), "administrator");
+  assert.equal(getWorkspaceRoleLabel("main_consultant"), "Administrator");
+  assert.equal(getWorkspaceRoleLabel("administrator"), "Administrator");
 });
 
 const primaryContact = {

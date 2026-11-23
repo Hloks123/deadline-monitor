@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 type WorkspaceBreadcrumbsProps = {
-  workspace: "Consultant Workspace" | "Client Workspace";
+  workspace: "Workspace" | "Client Workspace";
   title: string;
 };
 
