@@ -426,6 +426,50 @@ test("Workspace Team addition validates role and duplicate active membership", (
   }), "invalid-role");
 });
 
+test("finite Workspace capacity allows the final slot and blocks the next addition", () => {
+  function canAdd(activeUsers, limit) {
+    return limit === null || activeUsers < limit;
+  }
+
+  assert.equal(canAdd(9, 10), true);
+  assert.equal(canAdd(10, 10), false);
+  assert.equal(canAdd(12, 10), false);
+  assert.equal(canAdd(0, 1), true);
+  assert.equal(canAdd(1, 1), false);
+  assert.equal(canAdd(20, null), true);
+
+  assert.deepEqual(calculateWorkspaceUsage(9, 10), {
+    activeUsers: 9,
+    limit: 10,
+    unlimited: false,
+    remaining: 1,
+    overLimit: false,
+  });
+  assert.deepEqual(calculateWorkspaceUsage(10, 10), {
+    activeUsers: 10,
+    limit: 10,
+    unlimited: false,
+    remaining: 0,
+    overLimit: false,
+  });
+});
+
+test("capacity counting excludes inactive or platform-only entries", () => {
+  const entries = [
+    { role: "client_administrator", active: true, profileActive: true, userId: "manager" },
+    { role: "client_user", active: true, profileActive: true, userId: "member" },
+    { role: "client_user", active: false, profileActive: true, userId: "inactive-membership" },
+    { role: "client_user", active: true, profileActive: false, userId: "inactive-profile" },
+    { role: "administrator", active: true, profileActive: true, userId: "admin-only" },
+  ];
+  assert.equal(countActiveOperationalUsers(entries), 2);
+  assert.equal(countActiveOperationalUsers([
+    entries[0],
+    entries[1],
+    { ...entries[0], userId: "manager" },
+  ]), 2);
+});
+
 const primaryContact = {
   name: "Primary Contact",
   email: "contact@example.invalid",

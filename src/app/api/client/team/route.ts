@@ -170,6 +170,28 @@ export async function POST(request: Request) {
     );
   }
 
+  const usage = await getWorkspaceUsage(
+    context.supabase,
+    context.membership.organisationId,
+  );
+  if (!usage) {
+    return NextResponse.json(
+      { error: "Workspace usage could not be verified. The user was not added." },
+      { status: 503 },
+    );
+  }
+  if (
+    usage.limit !== null &&
+    usage.activeUsers >= usage.limit
+  ) {
+    return NextResponse.json(
+      {
+        error: `This Workspace has reached its user limit of ${usage.limit} active users. An Administrator must increase the limit before another user can be added.`,
+      },
+      { status: 409 },
+    );
+  }
+
   const { data: insertedMembership, error: insertError } = await admin
     .from("organisation_memberships")
     .insert({

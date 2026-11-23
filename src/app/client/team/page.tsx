@@ -89,6 +89,7 @@ export default function ClientTeamPage() {
       });
       const result: unknown = await response.json();
       if (!response.ok) {
+        await loadMembers();
         throw new Error(errorFrom(result, "The user could not be added."));
       }
       setSuccess("User added to the Workspace.");
@@ -125,6 +126,11 @@ export default function ClientTeamPage() {
                     : `${usage.activeUsers} of ${usage.limit} used`
                 : "Usage unavailable"}
             </p>
+            {usage && !usage.unlimited && usage.activeUsers >= (usage.limit ?? 0) && (
+              <p className="mt-2 text-sm font-semibold text-red-700">
+                User limit reached. An Administrator must increase the Workspace limit before another user can be added.
+              </p>
+            )}
           </div>
           <label className="text-sm font-semibold text-slate-700">
             Search existing active users
