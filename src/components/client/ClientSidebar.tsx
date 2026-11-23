@@ -95,7 +95,7 @@ export default function ClientSidebar({
             }`}
           >
             <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">♙</span>
-            <span className="min-w-0 flex-1 truncate">Manage users</span>
+            <span className="min-w-0 flex-1 truncate">Team / Access</span>
           </Link>
         )}
         <div className="my-3 border-t border-slate-800" />

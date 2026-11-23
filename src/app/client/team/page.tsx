@@ -18,18 +18,35 @@ const fieldClass = "min-h-11 w-full rounded-lg border border-slate-300 bg-white 
 
 export default function ClientTeamPage() {
   const [members, setMembers] = useState<Member[]>([]);
-  const [busy, setBusy] = useState("");
+  const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [usage, setUsage] = useState<null | { activeUsers: number; limit: number | null; unlimited: boolean; remaining: number | null; overLimit: boolean }>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
-  const loadMembers = useCallback(async () => {
+  const loadMembers = useCallback(async (query = "") => {
     try {
-      const response = await fetch("/api/client/team", { cache: "no-store" });
+      const response = await fetch(
+        `/api/client/team${query ? `?search=${encodeURIComponent(query)}` : ""}`,
+        { cache: "no-store" },
+      );
       const result: unknown = await response.json();
       if (!response.ok || !isRecord(result) || !Array.isArray(result.members)) {
         throw new Error(errorFrom(result, "Company users could not be loaded."));
       }
       setMembers(result.members.filter(isMember));
+      setSearchResults(
+        isRecord(result) && Array.isArray(result.searchResults)
+          ? result.searchResults.flatMap((item) =>
+              isRecord(item) &&
+              typeof item.id === "string" &&
+              typeof item.name === "string" &&
+              typeof item.email === "string"
+                ? [{ id: item.id, name: item.name, email: item.email }]
+                : [],
+            )
+          : [],
+      );
+      setUsage(isRecord(result) ? result.usage as typeof usage : null);
       setError("");
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Company users could not be loaded.");
@@ -41,47 +58,69 @@ export default function ClientTeamPage() {
     return () => window.clearTimeout(timer);
   }, [loadMembers]);
 
-  async function saveMember(member: Member) {
-    setBusy(member.id);
-    setError("");
-    setNotice("");
-    try {
-      const response = await fetch("/api/client/team", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: member.id,
-          name: member.name,
-          jobTitle: member.jobTitle,
-          active: member.active,
-        }),
-      });
-      const result: unknown = await response.json();
-      if (!response.ok) throw new Error(errorFrom(result, "The user profile could not be updated."));
-      setNotice(`${member.name}'s profile was updated.`);
-      await loadMembers();
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "The user profile could not be updated.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function updateMember(id: string, update: Partial<Member>) {
-    setMembers((current) => current.map((member) => member.id === id ? { ...member, ...update } : member));
-  }
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void loadMembers(search),
+      search ? 250 : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [loadMembers, search]);
 
   return (
-    <ClientWorkspaceShell title="Manage users">
+    <ClientWorkspaceShell title="Team / Access">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
         <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="text-2xl font-bold text-slate-950">Company user profiles</h2>
+          <h2 className="text-2xl font-bold text-slate-950">Team / Access</h2>
           <p className="mt-2 text-sm text-slate-600">
-            Update existing employees&apos; names and job titles, or suspend and restore their company access. This page cannot invite or create accounts. Email changes require the verified account process.
+            Review Workspace members and existing active users. This screen does not create accounts or change membership.
           </p>
         </section>
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">{error}</p>}
-        {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">{notice}</p>}
+        <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
+          <div>
+            <h3 className="font-bold text-slate-950">Workspace capacity</h3>
+            <p className="mt-1 text-sm text-slate-700">
+              {usage
+                ? usage.unlimited
+                  ? `${usage.activeUsers} users · Unlimited`
+                  : usage.overLimit
+                    ? `${usage.activeUsers} of ${usage.limit} used · Over limit`
+                    : `${usage.activeUsers} of ${usage.limit} used`
+                : "Usage unavailable"}
+            </p>
+          </div>
+          <label className="text-sm font-semibold text-slate-700">
+            Search existing active users
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Name or email"
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+        </section>
+        {search && (
+          <section aria-label="Active user search" className="rounded-xl border border-slate-200 bg-white p-5">
+            <h3 className="font-bold text-slate-950">Search results</h3>
+            {searchResults.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-600">No matching active users found.</p>
+            ) : (
+              <div className="mt-3 divide-y divide-slate-200">
+                {searchResults
+                  .filter((user) =>
+                    `${user.name} ${user.email}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+                  )
+                  .map((user) => (
+                    <div key={user.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="font-semibold text-slate-900">{user.name}</span>
+                      <span className="text-sm text-slate-600">{user.email}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </section>
+        )}
         <section aria-label="Company users" className="space-y-4">
           {members.map((member) => (
             <article key={member.id} className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-2">
@@ -94,32 +133,10 @@ export default function ClientTeamPage() {
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${member.active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>{member.active ? "Active" : "Suspended"}</span>
                 </div>
               </div>
-              <label className="text-sm font-semibold text-slate-700">Name
-                <input disabled={member.isSeniorManager || busy === member.id} maxLength={120} value={member.name} onChange={(event) => updateMember(member.id, { name: event.target.value })} className={`${fieldClass} mt-1 disabled:bg-slate-100`} />
-              </label>
-              <label className="text-sm font-semibold text-slate-700">Job title
-                <input disabled={member.isSeniorManager || busy === member.id} maxLength={120} value={member.jobTitle} onChange={(event) => updateMember(member.id, { jobTitle: event.target.value })} className={`${fieldClass} mt-1 disabled:bg-slate-100`} />
-              </label>
-              <label className="text-sm font-semibold text-slate-700">Sign-in email
-                <input readOnly value={member.email} className={`${fieldClass} mt-1 bg-slate-50`} />
-              </label>
-              <label className="flex items-center gap-3 self-end pb-2 text-sm font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  disabled={member.isSeniorManager || busy === member.id}
-                  checked={member.active}
-                  onChange={(event) => updateMember(member.id, { active: event.target.checked })}
-                  className="h-4 w-4 accent-teal-700"
-                />
-                Company access active
-              </label>
-              {!member.isSeniorManager && (
-                <div className="md:col-span-2">
-                  <button disabled={busy === member.id} type="button" onClick={() => void saveMember(member)} className="min-h-11 rounded-lg bg-teal-700 px-5 font-semibold text-white disabled:opacity-50">
-                    {busy === member.id ? "Saving..." : "Save profile"}
-                  </button>
-                </div>
-              )}
+              <dl className="grid gap-3 text-sm sm:grid-cols-2 md:col-span-2">
+                <div><dt className="font-semibold text-slate-500">Email</dt><dd className="mt-1 text-slate-800">{member.email || "No email"}</dd></div>
+                <div><dt className="font-semibold text-slate-500">Job title</dt><dd className="mt-1 text-slate-800">{member.jobTitle || "Not set"}</dd></div>
+              </dl>
             </article>
           ))}
           {members.length === 0 && !error && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-slate-600">No company users were found.</p>}

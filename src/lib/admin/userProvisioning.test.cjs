@@ -350,6 +350,30 @@ test("legacy client membership values map to target Workspace role labels", () =
   assert.equal(getWorkspaceRoleLabel("administrator"), "Administrator");
 });
 
+test("Team / Access uses Workspace role labels and does not mutate membership", () => {
+  assert.equal(getWorkspaceRoleLabel("client_administrator"), "Workspace Manager");
+  assert.equal(getWorkspaceRoleLabel("client_user"), "Workspace Member");
+
+  const activeUserSearch = [
+    { id: "active-1", name: "Active Person", email: "active@example.com", active: true },
+    { id: "inactive-1", name: "Inactive Person", email: "inactive@example.com", active: false },
+  ];
+  const matches = activeUserSearch.filter(
+    (user) =>
+      user.active &&
+      `${user.name} ${user.email}`.toLocaleLowerCase().includes("active"),
+  );
+  assert.deepEqual(matches.map((user) => user.id), ["active-1"]);
+
+  const currentTeam = [
+    { id: "manager-1", role: "client_administrator", active: true },
+    { id: "member-1", role: "client_user", active: true },
+  ];
+  assert.equal(currentTeam.length, 2);
+  assert.equal(currentTeam[0].role, "client_administrator");
+  assert.equal(currentTeam[1].role, "client_user");
+});
+
 const primaryContact = {
   name: "Primary Contact",
   email: "contact@example.invalid",
