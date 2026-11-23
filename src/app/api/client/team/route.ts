@@ -254,12 +254,6 @@ export async function PATCH(request: Request) {
   ) {
     return invalidRequest("Choose Workspace Manager or Workspace Member.");
   }
-  if (
-    typeof body.active === "boolean" &&
-    body.active !== false
-  ) {
-    return invalidRequest("Only removal/deactivation is supported.");
-  }
 
   const context = await getSeniorManagerContext();
   if ("response" in context) return context.response;
@@ -273,7 +267,7 @@ export async function PATCH(request: Request) {
     .eq("user_id", body.userId)
     .maybeSingle();
   if (membershipError) return safeBackendFailure();
-  if (!membership || !membership.active) {
+  if (!membership) {
     return NextResponse.json(
       { error: "This active Workspace membership could not be found." },
       { status: 404 },
@@ -297,6 +291,49 @@ export async function PATCH(request: Request) {
     typeof body.role === "string" ? body.role : membership.role;
   const removing =
     typeof body.active === "boolean" && body.active === false;
+  const reactivating =
+    typeof body.active === "boolean" && body.active === true;
+
+  if (reactivating) {
+    const usage = await getWorkspaceUsage(
+      context.supabase,
+      context.membership.organisationId,
+    );
+    if (!usage) {
+      return NextResponse.json(
+        { error: "Workspace usage could not be verified. The membership was not reactivated." },
+        { status: 503 },
+      );
+    }
+    if (usage.limit !== null && usage.activeUsers >= usage.limit) {
+      return NextResponse.json(
+        {
+          error: `This Workspace has reached its user limit of ${usage.limit} active users. An Administrator must increase the limit before another user can be reactivated.`,
+        },
+        { status: 409 },
+      );
+    }
+
+    const { error: reactivateError } = await admin
+      .from("organisation_memberships")
+      .update({ active: true })
+      .eq("id", membership.id)
+      .eq("organisation_id", context.membership.organisationId)
+      .eq("active", false);
+    if (reactivateError) return safeBackendFailure();
+
+    const auditResult = await recordWorkspaceAdminAudit(context.supabase, {
+      action: "workspace.membership.reactivated",
+      actorId: context.access.userId,
+      affectedUserId: body.userId,
+      organisationId: context.membership.organisationId,
+      membershipId: membership.id,
+      previousValue: { role: membership.role, active: false },
+      newValue: { role: membership.role, active: true },
+    });
+    if (!auditResult.ok) return safeBackendFailure();
+    return NextResponse.json({ status: "reactivated" });
+  }
 
   if (
     membership.role === "client_administrator" &&

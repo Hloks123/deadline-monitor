@@ -141,6 +141,25 @@ export default function ClientTeamPage() {
     }
   }
 
+  async function reactivateMember(member: Member) {
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/client/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: member.id, active: true }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorFrom(result, "Workspace access could not be reactivated."));
+      setSuccess("Workspace access reactivated.");
+      await loadMembers();
+    } catch (reactivateError) {
+      setError(reactivateError instanceof Error ? reactivateError.message : "Workspace access could not be reactivated.");
+      await loadMembers();
+    }
+  }
+
   return (
     <ClientWorkspaceShell title="Team / Access">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
@@ -254,7 +273,7 @@ export default function ClientTeamPage() {
                 <div><dt className="font-semibold text-slate-500">Email</dt><dd className="mt-1 text-slate-800">{member.email || "No email"}</dd></div>
                 <div><dt className="font-semibold text-slate-500">Job title</dt><dd className="mt-1 text-slate-800">{member.jobTitle || "Not set"}</dd></div>
               </dl>
-              {member.active && (
+              {member.active ? (
                 <div className="grid gap-3 border-t border-slate-100 pt-4 md:col-span-2 sm:grid-cols-[1fr_auto]">
                   <label className="text-sm font-semibold text-slate-700">
                     Workspace role
@@ -273,6 +292,16 @@ export default function ClientTeamPage() {
                     className="min-h-11 self-end rounded-lg border border-red-300 px-4 font-semibold text-red-700"
                   >
                     Remove access
+                  </button>
+                </div>
+              ) : (
+                <div className="md:col-span-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => void reactivateMember(member)}
+                    className="min-h-11 rounded-lg border border-teal-700 px-4 font-semibold text-teal-800"
+                  >
+                    Reactivate Workspace access
                   </button>
                 </div>
               )}

@@ -40,7 +40,11 @@ BEGIN
           'client_user'
         );
 
-      IF TG_OP = 'INSERT' THEN
+      IF TG_OP = 'INSERT'
+        OR (
+          TG_OP = 'UPDATE'
+          AND OLD.active = false
+        ) THEN
         active_user_count := active_user_count + 1;
       END IF;
 

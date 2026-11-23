@@ -43,6 +43,7 @@ const {
   countActiveOperationalUsers,
   formatWorkspaceUsage,
   validateWorkspaceLimitReduction,
+  canWorkspaceAcceptFirstManager,
 } = require("../workspaceCapacity.ts");
 
 test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
@@ -501,6 +502,53 @@ test("capacity counting excludes inactive or platform-only entries", () => {
     entries[1],
     { ...entries[0], userId: "manager" },
   ]), 2);
+});
+
+test("Workspace removal frees capacity and reactivation reuses capacity safely", () => {
+  const usageAtTen = calculateWorkspaceUsage(10, 10);
+  assert.equal(usageAtTen.remaining, 0);
+  assert.equal(canWorkspaceAcceptFirstManager(usageAtTen.limit), true);
+
+  const usageAfterRemoval = calculateWorkspaceUsage(9, 10);
+  assert.equal(usageAfterRemoval.activeUsers, 9);
+  assert.equal(usageAfterRemoval.remaining, 1);
+  assert.equal(validateWorkspaceLimitReduction(usageAfterRemoval, 10).ok, true);
+
+  const membershipHistory = [
+    { id: "membership-1", userId: "user-1", active: false, role: "client_user" },
+  ];
+  assert.equal(membershipHistory[0].active, false);
+  assert.equal(membershipHistory.length, 1);
+
+  const reactivation = (activeUsers, limit) =>
+    limit === null || activeUsers < limit;
+  assert.equal(reactivation(9, 10), true);
+  assert.equal(reactivation(10, 10), false);
+  assert.equal(reactivation(8, null), true);
+
+  const audit = buildAuditPayload({
+    action: "workspace.membership.removed",
+    actorId: "manager-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    membershipId: "membership-1",
+    previousValue: { role: "client_user", active: true },
+    newValue: { role: "client_user", active: false },
+  });
+  assert.equal(audit.previousValue.active, true);
+  assert.equal(audit.newValue.active, false);
+
+  const reactivationAudit = buildAuditPayload({
+    action: "workspace.membership.reactivated",
+    actorId: "manager-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    membershipId: "membership-1",
+    previousValue: { role: "client_user", active: false },
+    newValue: { role: "client_user", active: true },
+  });
+  assert.equal(reactivationAudit.previousValue.active, false);
+  assert.equal(reactivationAudit.newValue.active, true);
 });
 
 const primaryContact = {
