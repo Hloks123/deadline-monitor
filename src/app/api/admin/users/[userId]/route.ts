@@ -93,11 +93,16 @@ export async function PATCH(
       .eq("id", userId)
       .maybeSingle();
     const previousActive = existingProfile?.active;
-    const { error } = await admin
+    const authUpdate = await admin.auth.admin.updateUserById(
+      userId,
+      { ban_duration: input.active ? "0s" : "876000h" },
+    );
+    if (authUpdate.error) return safeBackendFailure();
+    const { error: profileError } = await admin
       .from("profiles")
       .update({ active: input.active })
       .eq("id", userId);
-    if (error) return safeBackendFailure();
+    if (profileError) return safeBackendFailure();
     if (previousActive !== input.active) {
       const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
         action: input.active

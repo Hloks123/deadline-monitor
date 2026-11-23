@@ -5,6 +5,7 @@ export type InvitableOrganisationRole =
 
 export type InvitationOrganisationRole =
   | "administrator"
+  | "account_only"
   | InvitableOrganisationRole;
 
 export type InvitationMembership = {
@@ -24,6 +25,11 @@ export function validateInvitationOrganisationSelection(
   role: InvitationOrganisationRole,
   organisationIds: string[],
 ): string | undefined {
+  if (role === "account_only") {
+    return organisationIds.length === 0
+      ? undefined
+      : "Account-only users do not use organisation assignments.";
+  }
   if (role === "administrator") {
     return organisationIds.length === 0
       ? undefined

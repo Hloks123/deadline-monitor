@@ -27,6 +27,7 @@ type OrganisationOption = {
 };
 type UserRole =
   | "administrator"
+  | "account_only"
   | "assistant_consultant"
   | "client_administrator"
   | "client_user";
@@ -281,6 +282,7 @@ export default function UsersAccessPanel() {
           <select value={role} onChange={(event) => { setRole(event.target.value as UserRole); setSelectedOrganisations([]); setError(""); }} className={`${inputClass} mt-2`}>
             {canAssignAdministrator && <option value="administrator">Administrator</option>}
             {canManageAssistantAssignments && <option value="assistant_consultant">Assistant Consultant</option>}
+            <option value="account_only">Account only</option>
             <option value="client_administrator">Workspace Manager</option>
             <option value="client_user">Workspace Member</option>
           </select>

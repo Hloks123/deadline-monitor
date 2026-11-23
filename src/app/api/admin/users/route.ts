@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const userRoles = new Set([
+  "account_only",
   "administrator",
   "assistant_consultant",
   "client_administrator",
@@ -105,6 +106,12 @@ async function ensureInvitationAccess(
   const platformRoles = platformResult.data ?? [];
   const memberships = membershipResult.data ?? [];
 
+  if (role === "account_only") {
+    if (platformRoles.some((item) => item.active) || memberships.some((item) => item.active)) {
+      return { error: "conflict" as const };
+    }
+    return { error: null };
+  }
   if (role === "administrator") {
     if (memberships.length || platformRoles.some((item) => item.role !== role)) {
       return { error: "conflict" as const };
@@ -515,7 +522,16 @@ export async function POST(request: Request) {
     invitedUser.id,
   );
 
-  if (role === "administrator") {
+  if (role === "account_only") {
+    const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+      action: "user.invited",
+      actorId: auth.access.userId,
+      affectedUserId: invitedUser.id,
+      previousValue: null,
+      newValue: { account: "invited", active: true, organisation_membership: null },
+    });
+    if (!auditResult.ok) return safeBackendFailure();
+  } else if (role === "administrator") {
     await recordWorkspaceAdminAudit(auth.supabase, {
       action: "platform.role.added",
       actorId: auth.access.userId,

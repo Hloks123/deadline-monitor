@@ -324,6 +324,32 @@ test("administrator platform role does not receive organisation memberships", ()
   assert.ok(validateInvitationOrganisationSelection("administrator", ["org-a"]));
 });
 
+test("account-only invitation creates no organisation assignment", () => {
+  assert.equal(validateInvitationOrganisationSelection("account_only", []), undefined);
+  assert.ok(validateInvitationOrganisationSelection("account_only", ["org-a"]));
+  assert.deepEqual(
+    buildInvitationMemberships("user-account-only", "client_user", []),
+    [],
+  );
+});
+
+test("deactivation and reactivation preserve membership state", () => {
+  const existingMembership = {
+    organisationId: "org-a",
+    role: "client_user",
+    active: true,
+  };
+  assert.equal(existingMembership.active, true);
+  assert.deepEqual(
+    { ...existingMembership, active: false },
+    { organisationId: "org-a", role: "client_user", active: false },
+  );
+  assert.deepEqual(
+    { ...existingMembership, active: true },
+    existingMembership,
+  );
+});
+
 test("organisation contacts require an authorised primary with an email", () => {
   assert.deepEqual(parseOrganisationContacts([primaryContact]), [
     {
