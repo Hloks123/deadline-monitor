@@ -103,6 +103,44 @@ export default function ClientTeamPage() {
     }
   }
 
+  async function changeMember(member: Member, role: "client_administrator" | "client_user") {
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/client/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: member.id, role }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorFrom(result, "The Workspace role could not be changed."));
+      setSuccess("Workspace role updated.");
+      await loadMembers();
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : "The Workspace role could not be changed.");
+      await loadMembers();
+    }
+  }
+
+  async function removeMember(member: Member) {
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/client/team", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: member.id, active: false }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw new Error(errorFrom(result, "Workspace access could not be removed."));
+      setSuccess("Workspace access removed.");
+      await loadMembers();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Workspace access could not be removed.");
+      await loadMembers();
+    }
+  }
+
   return (
     <ClientWorkspaceShell title="Team / Access">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
@@ -216,6 +254,28 @@ export default function ClientTeamPage() {
                 <div><dt className="font-semibold text-slate-500">Email</dt><dd className="mt-1 text-slate-800">{member.email || "No email"}</dd></div>
                 <div><dt className="font-semibold text-slate-500">Job title</dt><dd className="mt-1 text-slate-800">{member.jobTitle || "Not set"}</dd></div>
               </dl>
+              {member.active && (
+                <div className="grid gap-3 border-t border-slate-100 pt-4 md:col-span-2 sm:grid-cols-[1fr_auto]">
+                  <label className="text-sm font-semibold text-slate-700">
+                    Workspace role
+                    <select
+                      value={member.role}
+                      onChange={(event) => void changeMember(member, event.target.value as "client_administrator" | "client_user")}
+                      className={`${fieldClass} mt-1`}
+                    >
+                      <option value="client_administrator">Workspace Manager</option>
+                      <option value="client_user">Workspace Member</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void removeMember(member)}
+                    className="min-h-11 self-end rounded-lg border border-red-300 px-4 font-semibold text-red-700"
+                  >
+                    Remove access
+                  </button>
+                </div>
+              )}
             </article>
           ))}
           {members.length === 0 && !error && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-slate-600">No company users were found.</p>}

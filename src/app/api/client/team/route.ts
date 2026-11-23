@@ -235,3 +235,136 @@ export async function POST(request: Request) {
     { status: 201, headers: { "Cache-Control": "no-store" } },
   );
 }
+
+export async function PATCH(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const body = await readJson(request);
+  if (
+    !isRecord(body) ||
+    typeof body.userId !== "string" ||
+    (typeof body.role !== "string" &&
+      typeof body.active !== "boolean")
+  ) {
+    return invalidRequest("Choose a valid Workspace member change.");
+  }
+  if (
+    typeof body.role === "string" &&
+    !["client_administrator", "client_user"].includes(body.role)
+  ) {
+    return invalidRequest("Choose Workspace Manager or Workspace Member.");
+  }
+  if (
+    typeof body.active === "boolean" &&
+    body.active !== false
+  ) {
+    return invalidRequest("Only removal/deactivation is supported.");
+  }
+
+  const context = await getSeniorManagerContext();
+  if ("response" in context) return context.response;
+  const admin = createAdminClient();
+  if (!admin) return adminServiceUnavailable();
+
+  const { data: membership, error: membershipError } = await admin
+    .from("organisation_memberships")
+    .select("id, user_id, role, active")
+    .eq("organisation_id", context.membership.organisationId)
+    .eq("user_id", body.userId)
+    .maybeSingle();
+  if (membershipError) return safeBackendFailure();
+  if (!membership || !membership.active) {
+    return NextResponse.json(
+      { error: "This active Workspace membership could not be found." },
+      { status: 404 },
+    );
+  }
+
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("id, active")
+    .eq("id", body.userId)
+    .maybeSingle();
+  if (profileError) return safeBackendFailure();
+  if (!profile?.active) {
+    return NextResponse.json(
+      { error: "This Workspace member account is inactive." },
+      { status: 409 },
+    );
+  }
+
+  const newRole =
+    typeof body.role === "string" ? body.role : membership.role;
+  const removing =
+    typeof body.active === "boolean" && body.active === false;
+
+  if (
+    membership.role === "client_administrator" &&
+    (newRole === "client_user" || removing)
+  ) {
+    const { data: remainingCount, error: countError } = await admin.rpc(
+      "count_active_workspace_managers",
+      {
+        target_organisation_id: context.membership.organisationId,
+        excluded_user_id: body.userId,
+      },
+    );
+    if (countError) return safeBackendFailure();
+    if (typeof remainingCount !== "number" || remainingCount < 1) {
+      return NextResponse.json(
+        {
+          error:
+            "At least one active Workspace Manager must remain. Appoint another Manager before removing or changing this Manager.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
+  if (removing) {
+    const { error: removeError } = await admin
+      .from("organisation_memberships")
+      .update({ active: false })
+      .eq("id", membership.id)
+      .eq("organisation_id", context.membership.organisationId)
+      .eq("active", true);
+    if (removeError) return safeBackendFailure();
+
+    const auditResult = await recordWorkspaceAdminAudit(context.supabase, {
+      action: "workspace.membership.removed",
+      actorId: context.access.userId,
+      affectedUserId: body.userId,
+      organisationId: context.membership.organisationId,
+      membershipId: membership.id,
+      previousValue: { role: membership.role, active: true },
+      newValue: { role: membership.role, active: false },
+    });
+    if (!auditResult.ok) return safeBackendFailure();
+    return NextResponse.json({ status: "removed" });
+  }
+
+  if (newRole === membership.role) {
+    return NextResponse.json({ status: "unchanged" });
+  }
+
+  const { error: roleError } = await admin
+    .from("organisation_memberships")
+    .update({ role: newRole })
+    .eq("id", membership.id)
+    .eq("organisation_id", context.membership.organisationId)
+    .eq("active", true);
+  if (roleError) return safeBackendFailure();
+
+  const auditResult = await recordWorkspaceAdminAudit(context.supabase, {
+    action: "workspace.membership.role_changed",
+    actorId: context.access.userId,
+    affectedUserId: body.userId,
+    organisationId: context.membership.organisationId,
+    membershipId: membership.id,
+    previousValue: { role: membership.role },
+    newValue: { role: newRole },
+  });
+  if (!auditResult.ok) return safeBackendFailure();
+
+  return NextResponse.json({ status: "role_changed" });
+}

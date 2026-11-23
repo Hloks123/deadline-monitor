@@ -426,6 +426,39 @@ test("Workspace Team addition validates role and duplicate active membership", (
   }), "invalid-role");
 });
 
+test("final active Workspace Manager protection preserves at least one Manager", () => {
+  function remainingManagers(managers, excludedUserId) {
+    return managers.filter(
+      (manager) =>
+        manager.active &&
+        manager.role === "client_administrator" &&
+        manager.userId !== excludedUserId,
+    ).length;
+  }
+
+  const singleManager = [
+    { userId: "manager-1", role: "client_administrator", active: true },
+  ];
+  const twoManagers = [
+    { userId: "manager-1", role: "client_administrator", active: true },
+    { userId: "manager-2", role: "client_administrator", active: true },
+  ];
+
+  assert.equal(remainingManagers(singleManager, "manager-1"), 0);
+  assert.equal(remainingManagers(twoManagers, "manager-1"), 1);
+  assert.equal(remainingManagers(twoManagers, "manager-2"), 1);
+  assert.equal(
+    remainingManagers(
+      [
+        ...twoManagers,
+        { userId: "member-1", role: "client_user", active: true },
+      ],
+      "manager-1",
+    ),
+    1,
+  );
+});
+
 test("finite Workspace capacity allows the final slot and blocks the next addition", () => {
   function canAdd(activeUsers, limit) {
     return limit === null || activeUsers < limit;
