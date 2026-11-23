@@ -42,6 +42,7 @@ const {
   calculateWorkspaceUsage,
   countActiveOperationalUsers,
   formatWorkspaceUsage,
+  validateWorkspaceLimitReduction,
 } = require("../workspaceCapacity.ts");
 
 test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
@@ -105,6 +106,33 @@ test("Workspace usage presentation covers finite, Unlimited, full, and over-limi
     "12 of 10 used · Over limit by 2",
   );
   assert.equal(formatWorkspaceUsage(null), "Usage unavailable");
+});
+
+test("Workspace limit reduction requires proposed limits to cover active users", () => {
+  const usageEight = calculateWorkspaceUsage(8, 10);
+  assert.equal(validateWorkspaceLimitReduction(usageEight, 8).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(usageEight, 10).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(usageEight, null).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(usageEight, 7).ok, false);
+  assert.match(
+    validateWorkspaceLimitReduction(usageEight, 7).error,
+    /current 8 active users/,
+  );
+
+  const unlimitedEight = calculateWorkspaceUsage(8, null);
+  assert.equal(validateWorkspaceLimitReduction(unlimitedEight, 8).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(unlimitedEight, 10).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(unlimitedEight, 7).ok, false);
+
+  assert.equal(validateWorkspaceLimitReduction(usageEight, 0).ok, false);
+  assert.equal(validateWorkspaceLimitReduction(usageEight, -1).ok, false);
+
+  const overLimit = calculateWorkspaceUsage(12, 10);
+  assert.equal(validateWorkspaceLimitReduction(overLimit, 10).ok, false);
+  assert.equal(validateWorkspaceLimitReduction(overLimit, 11).ok, false);
+  assert.equal(validateWorkspaceLimitReduction(overLimit, null).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(overLimit, 12).ok, true);
+  assert.equal(validateWorkspaceLimitReduction(overLimit, 13).ok, true);
 });
 
 test("operational membership counting distinguishes active users and duplicate roles", () => {

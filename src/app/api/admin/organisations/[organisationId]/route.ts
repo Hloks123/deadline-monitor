@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getWorkspaceUsage, validateWorkspaceLimitReduction } from "@/lib/workspaceCapacity";
 import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import {
   adminServiceUnavailable,
@@ -59,6 +60,15 @@ export async function PATCH(
     typeof input.reminderChannel === "string"
       ? input.reminderChannel.toLowerCase()
       : "";
+  const activeUserLimitInput = input.activeUserLimit;
+  const activeUserLimit =
+    activeUserLimitInput === null
+      ? null
+      : typeof activeUserLimitInput === "number" &&
+          Number.isSafeInteger(activeUserLimitInput) &&
+          activeUserLimitInput > 0
+        ? activeUserLimitInput
+        : undefined;
 
   if (
     !name ||
@@ -67,7 +77,9 @@ export async function PATCH(
     !packages.has(servicePackage) ||
     !statuses.has(status) ||
     !isValidTimezone(timezone) ||
-    !["email", "phone", "whatsapp"].includes(reminderChannel)
+    !["email", "phone", "whatsapp"].includes(reminderChannel) ||
+    (Object.prototype.hasOwnProperty.call(input, "activeUserLimit") &&
+      activeUserLimit === undefined)
   ) {
     return invalidRequest("Review the organisation details and try again.");
   }
@@ -103,6 +115,27 @@ export async function PATCH(
     );
   }
 
+  let proposedActiveUserLimit = existingOrganisation.active_user_limit;
+  if (Object.prototype.hasOwnProperty.call(input, "activeUserLimit")) {
+    proposedActiveUserLimit = activeUserLimit ?? existingOrganisation.active_user_limit;
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "activeUserLimit")) {
+    if (activeUserLimit === undefined) {
+      return invalidRequest("Enter a positive active-user limit or choose Unlimited.");
+    }
+    const usage = await getWorkspaceUsage(auth.supabase, organisationId);
+    if (!usage) {
+      return NextResponse.json(
+        { error: "Workspace usage could not be verified. The limit was not changed." },
+        { status: 503 },
+      );
+    }
+    const validation = validateWorkspaceLimitReduction(usage, activeUserLimit);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: 409 });
+    }
+  }
+
   const { data, error } = await admin
     .from("organisations")
     .update({
@@ -112,6 +145,7 @@ export async function PATCH(
       status,
       timezone,
       reminder_preferences: { preferredChannel: reminderChannel },
+      active_user_limit: proposedActiveUserLimit,
     })
     .eq("id", organisationId)
     .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit")

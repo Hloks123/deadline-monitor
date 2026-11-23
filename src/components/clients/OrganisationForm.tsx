@@ -157,6 +157,12 @@ export default function OrganisationForm({
         setError("Select the first active Workspace Manager.");
         return;
       }
+    } else if (activeUserLimitMode === "finite") {
+      const parsedLimit = Number(activeUserLimit);
+      if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1) {
+        setError("Enter a positive active-user limit or choose Unlimited.");
+        return;
+      }
     }
     const authorisedContacts = contacts.filter((contact) => contact.authorised);
     if (
@@ -190,11 +196,9 @@ export default function OrganisationForm({
             timezone,
             reminderChannel,
             activeUserLimit:
-              !organisationId && activeUserLimitMode === "unlimited"
+              activeUserLimitMode === "unlimited"
                 ? null
-                : !organisationId
-                  ? Number(activeUserLimit)
-                  : undefined,
+                : Number(activeUserLimit),
             firstManagerId: !organisationId ? firstManagerId : undefined,
           }),
         },
@@ -305,34 +309,36 @@ export default function OrganisationForm({
           </select>
         </label>
       </section>
-      {!organisationId && (
-        <section className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 sm:grid-cols-2">
-          <h2 className="text-xl font-bold text-slate-950 sm:col-span-2">Workspace capacity and first Manager</h2>
+      <section className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 sm:grid-cols-2">
+        <h2 className="text-xl font-bold text-slate-950 sm:col-span-2">
+          {organisationId ? "Workspace active-user limit" : "Workspace capacity and first Manager"}
+        </h2>
+        <label className="font-semibold text-slate-700">
+          Active-user limit
+          <select
+            value={activeUserLimitMode}
+            onChange={(event) => setActiveUserLimitMode(event.target.value)}
+            className={fieldClass}
+          >
+            <option value="finite">Finite limit</option>
+            <option value="unlimited">Unlimited</option>
+          </select>
+        </label>
+        {activeUserLimitMode === "finite" && (
           <label className="font-semibold text-slate-700">
-            Active-user limit
-            <select
-              value={activeUserLimitMode}
-              onChange={(event) => setActiveUserLimitMode(event.target.value)}
+            Maximum active users
+            <input
+              required
+              type="number"
+              min="1"
+              step="1"
+              value={activeUserLimit}
+              onChange={(event) => setActiveUserLimit(event.target.value)}
               className={fieldClass}
-            >
-              <option value="finite">Finite limit</option>
-              <option value="unlimited">Unlimited</option>
-            </select>
+            />
           </label>
-          {activeUserLimitMode === "finite" && (
-            <label className="font-semibold text-slate-700">
-              Maximum active users
-              <input
-                required
-                type="number"
-                min="1"
-                step="1"
-                value={activeUserLimit}
-                onChange={(event) => setActiveUserLimit(event.target.value)}
-                className={fieldClass}
-              />
-            </label>
-          )}
+        )}
+        {!organisationId && (
           <label className="font-semibold text-slate-700 sm:col-span-2">
             First Workspace Manager
             <select
@@ -349,11 +355,11 @@ export default function OrganisationForm({
               ))}
             </select>
           </label>
-          {managerLoadError && (
-            <p role="alert" className="text-sm text-red-700 sm:col-span-2">{managerLoadError}</p>
-          )}
-        </section>
-      )}
+        )}
+        {!organisationId && managerLoadError && (
+          <p role="alert" className="text-sm text-red-700 sm:col-span-2">{managerLoadError}</p>
+        )}
+      </section>
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -83,6 +83,29 @@ export function formatWorkspaceUsage(usage: WorkspaceUsage | null | undefined): 
   return `${usage.activeUsers} of ${usage.limit} used`;
 }
 
+export function validateWorkspaceLimitReduction(
+  currentUsage: WorkspaceUsage,
+  proposedLimit: ActiveUserLimit,
+): { ok: true } | { ok: false; error: string } {
+  if (
+    proposedLimit !== null &&
+    (!isValidActiveUserLimit(proposedLimit) ||
+      proposedLimit < currentUsage.activeUsers)
+  ) {
+    if (proposedLimit !== null && proposedLimit <= 0) {
+      return {
+        ok: false,
+        error: "Workspace active-user limit must be positive or Unlimited.",
+      };
+    }
+    return {
+      ok: false,
+      error: `Workspace limit cannot be lower than the current ${currentUsage.activeUsers} active users. Remove or deactivate users before reducing the limit.`,
+    };
+  }
+  return { ok: true };
+}
+
 export async function getWorkspaceUsage(
   supabase: SupabaseClient,
   organisationId: string,
