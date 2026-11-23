@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prepareAdminAuditEvent } from "@/lib/admin/audit";
+import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import { getWorkspaceAccess } from "@/lib/auth/workspace";
 import {
   adminServiceUnavailable,
@@ -199,6 +199,15 @@ export async function POST(request: Request) {
     }
     return safeBackendFailure();
   }
+
+  const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+    action: "workspace.active_user_limit.created",
+    actorId: auth.access.userId,
+    organisationId: data.id,
+    previousValue: null,
+    newValue: { active_user_limit: data.active_user_limit ?? null },
+  });
+  if (!auditResult.ok) return safeBackendFailure();
 
   const audit = prepareAdminAuditEvent(
     "organisation.created",

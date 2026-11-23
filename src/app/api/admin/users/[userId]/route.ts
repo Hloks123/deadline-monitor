@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prepareAdminAuditEvent } from "@/lib/admin/audit";
+import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import {
   adminServiceUnavailable,
   invalidRequest,
@@ -87,11 +87,29 @@ export async function PATCH(
     | "user.platform_role_changed";
 
   if (input.type === "profile" && typeof input.active === "boolean") {
+    const { data: existingProfile } = await admin
+      .from("profiles")
+      .select("active")
+      .eq("id", userId)
+      .maybeSingle();
+    const previousActive = existingProfile?.active;
     const { error } = await admin
       .from("profiles")
       .update({ active: input.active })
       .eq("id", userId);
     if (error) return safeBackendFailure();
+    if (previousActive !== input.active) {
+      const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+        action: input.active
+          ? "user.account.reactivated"
+          : "user.account.deactivated",
+        actorId: auth.access.userId,
+        affectedUserId: userId,
+        previousValue: { active: previousActive ?? null },
+        newValue: { active: input.active },
+      });
+      if (!auditResult.ok) return safeBackendFailure();
+    }
     auditAction = "user.profile_status_changed";
   } else if (
     input.type === "membership" &&
@@ -107,6 +125,13 @@ export async function PATCH(
         { status: 403 },
       );
     }
+
+    const { data: existingMembership } = await admin
+      .from("organisation_memberships")
+      .select("id, role, active")
+      .eq("organisation_id", input.organisationId)
+      .eq("user_id", userId)
+      .maybeSingle();
 
     const { data: organisation, error: organisationError } = await admin
       .from("organisations")
@@ -163,7 +188,7 @@ export async function PATCH(
       }
     }
 
-    const { error } = await admin
+    const { data: savedMembership, error } = await admin
       .from("organisation_memberships")
       .upsert(
         {
@@ -173,8 +198,35 @@ export async function PATCH(
           active: input.active,
         },
         { onConflict: "organisation_id,user_id" },
-      );
+      )
+      .select("id")
+      .maybeSingle();
     if (error) return safeBackendFailure();
+    if (existingMembership?.active !== input.active ||
+      existingMembership?.role !== input.role) {
+      const action =
+        !existingMembership
+          ? "workspace.membership.added"
+          : existingMembership.active === false && input.active
+            ? "workspace.membership.reactivated"
+            : existingMembership.active && !input.active
+              ? "workspace.membership.removed"
+              : existingMembership.role !== input.role
+                ? "workspace.membership.role_changed"
+                : "workspace.membership.added";
+      const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+        action,
+        actorId: auth.access.userId,
+        affectedUserId: userId,
+        organisationId: input.organisationId,
+        membershipId: savedMembership?.id ?? existingMembership?.id ?? null,
+        previousValue: existingMembership
+          ? { role: existingMembership.role, active: existingMembership.active }
+          : null,
+        newValue: { role: input.role, active: input.active },
+      });
+      if (!auditResult.ok) return safeBackendFailure();
+    }
     auditAction = "user.membership_changed";
   } else if (
     input.type === "platform_role" &&
@@ -187,6 +239,12 @@ export async function PATCH(
         { status: 403 },
       );
     }
+    const { data: existingRole } = await admin
+      .from("platform_roles")
+      .select("active")
+      .eq("user_id", userId)
+      .eq("role", "administrator")
+      .maybeSingle();
     const { error } = await admin
       .from("platform_roles")
       .upsert(
@@ -198,6 +256,16 @@ export async function PATCH(
         { onConflict: "user_id,role" },
       );
     if (error) return safeBackendFailure();
+    if (existingRole?.active !== input.active) {
+      const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+        action: input.active ? "platform.role.added" : "platform.role.removed",
+        actorId: auth.access.userId,
+        affectedUserId: userId,
+        previousValue: { role: "administrator", active: existingRole?.active ?? false },
+        newValue: { role: "administrator", active: input.active },
+      });
+      if (!auditResult.ok) return safeBackendFailure();
+    }
     auditAction = "user.platform_role_changed";
   } else {
     return invalidRequest("The requested access change is not supported.");

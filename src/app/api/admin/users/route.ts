@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prepareAdminAuditEvent } from "@/lib/admin/audit";
+import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import {
   adminServiceUnavailable,
   invalidRequest,
@@ -514,6 +514,27 @@ export async function POST(request: Request) {
     auth.access.userId,
     invitedUser.id,
   );
+
+  if (role === "administrator") {
+    await recordWorkspaceAdminAudit(auth.supabase, {
+      action: "platform.role.added",
+      actorId: auth.access.userId,
+      affectedUserId: invitedUser.id,
+      previousValue: { role: "administrator", active: false },
+      newValue: { role: "administrator", active: true },
+    });
+  } else {
+    for (const organisationId of uniqueOrganisationIds) {
+      await recordWorkspaceAdminAudit(auth.supabase, {
+        action: "workspace.membership.added",
+        actorId: auth.access.userId,
+        affectedUserId: invitedUser.id,
+        organisationId,
+        previousValue: null,
+        newValue: { role, active: true },
+      });
+    }
+  }
 
   return NextResponse.json(
     {

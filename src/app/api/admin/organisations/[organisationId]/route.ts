@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prepareAdminAuditEvent } from "@/lib/admin/audit";
+import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import {
   adminServiceUnavailable,
   invalidRequest,
@@ -74,6 +74,17 @@ export async function PATCH(
 
   const admin = createAdminClient();
   if (!admin) return adminServiceUnavailable();
+  const { data: existingOrganisation, error: existingOrganisationError } = await admin
+    .from("organisations")
+    .select("id, active_user_limit")
+    .eq("id", organisationId)
+    .maybeSingle();
+  if (existingOrganisationError) return safeBackendFailure();
+  if (!existingOrganisation) {
+    return NextResponse.json({ error: "The organisation could not be found." }, {
+      status: 404,
+    });
+  }
   const { data: existing, error: existingError } = await admin
     .from("organisations")
     .select("id, name");
@@ -116,6 +127,21 @@ export async function PATCH(
     return NextResponse.json({ error: "The organisation could not be found." }, {
       status: 404,
     });
+  }
+
+  if (existingOrganisation.active_user_limit !== data.active_user_limit) {
+    const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+      action: existingOrganisation.active_user_limit === undefined
+        ? "workspace.active_user_limit.created"
+        : "workspace.active_user_limit.changed",
+      actorId: auth.access.userId,
+      organisationId,
+      previousValue: {
+        active_user_limit: existingOrganisation.active_user_limit ?? null,
+      },
+      newValue: { active_user_limit: data.active_user_limit ?? null },
+    });
+    if (!auditResult.ok) return safeBackendFailure();
   }
 
   const audit = prepareAdminAuditEvent(

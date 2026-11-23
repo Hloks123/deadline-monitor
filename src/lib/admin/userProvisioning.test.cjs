@@ -33,6 +33,10 @@ const {
 const { parseOrganisationContacts } = require("./organisationContacts.ts");
 const { getWorkspaceRoleLabel } = require("../workspaceRoles.ts");
 const {
+  buildAuditPayload,
+  containsAuditSecret,
+} = require("./auditPayload.ts");
+const {
   formatActiveUserLimit,
   isValidActiveUserLimit,
   calculateWorkspaceUsage,
@@ -129,6 +133,109 @@ test("operational membership counting distinguishes active users and duplicate r
     ]),
     1,
   );
+});
+
+test("Workspace audit payload preserves old/new values and actor/Workspace identities", () => {
+  const limitChange = buildAuditPayload({
+    action: "workspace.active_user_limit.changed",
+    actorId: "actor-1",
+    organisationId: "org-1",
+    previousValue: { active_user_limit: 10 },
+    newValue: { active_user_limit: 15 },
+  });
+  assert.equal(limitChange.actorId, "actor-1");
+  assert.equal(limitChange.organisationId, "org-1");
+  assert.deepEqual(limitChange.previousValue, { active_user_limit: 10 });
+  assert.deepEqual(limitChange.newValue, { active_user_limit: 15 });
+
+  const unlimitedChange = buildAuditPayload({
+    action: "workspace.active_user_limit.changed",
+    actorId: "actor-1",
+    organisationId: "org-1",
+    previousValue: { active_user_limit: 10 },
+    newValue: { active_user_limit: null },
+  });
+  assert.equal(unlimitedChange.newValue.active_user_limit, null);
+
+  const membershipAdd = buildAuditPayload({
+    action: "workspace.membership.added",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    membershipId: "membership-1",
+    previousValue: null,
+    newValue: { role: "client_administrator", active: true },
+  });
+  assert.equal(membershipAdd.action, "workspace.membership.added");
+  assert.equal(membershipAdd.membershipId, "membership-1");
+
+  const membershipRemove = buildAuditPayload({
+    action: "workspace.membership.removed",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    previousValue: { role: "client_user", active: true },
+    newValue: { role: "client_user", active: false },
+  });
+  assert.equal(membershipRemove.newValue.active, false);
+
+  const membershipReactivate = buildAuditPayload({
+    action: "workspace.membership.reactivated",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    previousValue: { role: "client_user", active: false },
+    newValue: { role: "client_user", active: true },
+  });
+  assert.equal(membershipReactivate.action, "workspace.membership.reactivated");
+
+  const roleChange = buildAuditPayload({
+    action: "workspace.membership.role_changed",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    organisationId: "org-1",
+    previousValue: { role: "client_user" },
+    newValue: { role: "client_administrator" },
+  });
+  assert.equal(roleChange.previousValue.role, "client_user");
+  assert.equal(roleChange.newValue.role, "client_administrator");
+});
+
+test("user, platform-role, and secret audit payloads are safe", () => {
+  const userDeactivation = buildAuditPayload({
+    action: "user.account.deactivated",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    previousValue: { active: true },
+    newValue: { active: false },
+  });
+  assert.equal(userDeactivation.affectedUserId, "user-1");
+  assert.equal(userDeactivation.previousValue.active, true);
+  assert.equal(userDeactivation.newValue.active, false);
+
+  const userReactivation = buildAuditPayload({
+    action: "user.account.reactivated",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    previousValue: { active: false },
+    newValue: { active: true },
+  });
+  assert.equal(userReactivation.action, "user.account.reactivated");
+
+  const platformRoleChange = buildAuditPayload({
+    action: "platform.role.added",
+    actorId: "actor-1",
+    affectedUserId: "user-1",
+    previousValue: { role: "administrator", active: false },
+    newValue: { role: "administrator", active: true },
+  });
+  assert.equal(platformRoleChange.previousValue.active, false);
+  assert.equal(platformRoleChange.newValue.active, true);
+
+  assert.equal(containsAuditSecret({ active: true }), false);
+  assert.equal(containsAuditSecret({ password: "hidden" }), true);
+  assert.equal(containsAuditSecret({ nested: { token: "hidden" } }), true);
+  assert.equal(containsAuditSecret({ service_role_key: "hidden" }), true);
 });
 
 test("legacy client membership values map to target Workspace role labels", () => {
