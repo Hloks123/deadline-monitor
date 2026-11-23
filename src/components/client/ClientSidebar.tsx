@@ -125,8 +125,8 @@ export default function ClientSidebar({
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">{userName.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "U"}</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{userName || "Client user"}</span>
-              <span className="mt-0.5 block truncate text-xs text-slate-400">{isSeniorManager ? "Senior Manager" : jobTitle || "Company user"}</span>
+              <span className="block truncate text-sm font-semibold">{userName || "Workspace Member"}</span>
+              <span className="mt-0.5 block truncate text-xs text-slate-400">{isSeniorManager ? "Workspace Manager" : jobTitle || "Workspace Member"}</span>
             </span>
           </div>
           <Link href="/client/account" onClick={onNavigate} aria-current={pathname === "/client/account" ? "page" : undefined} className={`mt-1 flex min-h-[36px] items-center gap-3 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${pathname === "/client/account" ? "bg-slate-800 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>

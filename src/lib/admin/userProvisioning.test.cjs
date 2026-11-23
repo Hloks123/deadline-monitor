@@ -31,6 +31,14 @@ const {
   validateInvitationOrganisationSelection,
 } = require("./userProvisioning.ts");
 const { parseOrganisationContacts } = require("./organisationContacts.ts");
+const { getWorkspaceRoleLabel } = require("../workspaceRoles.ts");
+
+test("legacy client membership values map to target Workspace role labels", () => {
+  assert.equal(getWorkspaceRoleLabel("client_administrator"), "Workspace Manager");
+  assert.equal(getWorkspaceRoleLabel("client_user"), "Workspace Member");
+  assert.equal(getWorkspaceRoleLabel("assistant_consultant"), "Assistant Consultant");
+  assert.equal(getWorkspaceRoleLabel("administrator"), "administrator");
+});
 
 const primaryContact = {
   name: "Primary Contact",

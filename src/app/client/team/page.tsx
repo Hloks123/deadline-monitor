@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
+import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
 
 type Member = {
   id: string;
@@ -88,7 +89,7 @@ export default function ClientTeamPage() {
                 <h3 className="font-bold text-slate-950">{member.isSeniorManager ? `${member.name} (Senior Manager)` : member.name}</h3>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">
-                    {member.role === "client_administrator" ? "Client administrator" : "Client user"}
+                    {getWorkspaceRoleLabel(member.role)}
                   </span>
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${member.active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>{member.active ? "Active" : "Suspended"}</span>
                 </div>

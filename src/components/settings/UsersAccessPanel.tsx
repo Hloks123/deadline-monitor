@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
 
 type ManagedMembership = {
   organisationId: string;
@@ -34,8 +35,6 @@ const roleLabels: Record<string, string> = {
   administrator: "Administrator",
   main_consultant: "Main consultant",
   assistant_consultant: "Assistant Consultant",
-  client_administrator: "Client Administrator",
-  client_user: "Client User",
 };
 
 const inputClass =
@@ -277,8 +276,8 @@ export default function UsersAccessPanel() {
           <select value={role} onChange={(event) => { setRole(event.target.value as UserRole); setSelectedOrganisations([]); setError(""); }} className={`${inputClass} mt-2`}>
             {canAssignAdministrator && <option value="administrator">Administrator</option>}
             {canManageAssistantAssignments && <option value="assistant_consultant">Assistant Consultant</option>}
-            <option value="client_administrator">Client Administrator</option>
-            <option value="client_user">Client User</option>
+            <option value="client_administrator">Workspace Manager</option>
+            <option value="client_user">Workspace Member</option>
           </select>
         </label>
         {role === "assistant_consultant" && canManageAssistantAssignments && (
@@ -379,7 +378,7 @@ export default function UsersAccessPanel() {
           );
           const roleSummary = platformRoles.length
             ? platformRoles.map((item) => roleLabels[item.role] || item.role).join(", ")
-            : [...new Set(user.memberships.map((item) => roleLabels[item.role] || item.role))]
+            : [...new Set(user.memberships.map((item) => roleLabels[item.role] || getWorkspaceRoleLabel(item.role)))]
               .join(", ") || "No active role";
           const existingAssignment = user.memberships.some(
             (item) =>
@@ -426,7 +425,7 @@ export default function UsersAccessPanel() {
               {user.memberships.map((membership) => (
                 <div key={`${membership.organisationId}:${membership.role}`} className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-3 text-sm sm:flex-row">
                   <span>
-                    {membership.organisationName} · {roleLabels[membership.role] || membership.role} · {membership.active ? "Active" : "Inactive"}
+                    {membership.organisationName} · {roleLabels[membership.role] || getWorkspaceRoleLabel(membership.role)} · {membership.active ? "Active" : "Inactive"}
                   </span>
                   <button
                     type="button"
@@ -470,8 +469,8 @@ export default function UsersAccessPanel() {
                       className={`${inputClass} mt-2`}
                     >
                       {canManageAssistantAssignments && <option value="assistant_consultant">Assistant Consultant</option>}
-                      {!hasAssistantMembership && <option value="client_administrator">Client Administrator</option>}
-                      {!hasAssistantMembership && <option value="client_user">Client User</option>}
+                      {!hasAssistantMembership && <option value="client_administrator">Workspace Manager</option>}
+                      {!hasAssistantMembership && <option value="client_user">Workspace Member</option>}
                     </select>
                   </label>
                   <button

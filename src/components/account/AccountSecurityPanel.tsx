@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
 
 type AccountProfile = {
   name: string;
@@ -17,8 +18,6 @@ const roleLabels: Record<string, string> = {
   main_consultant: "Main consultant",
   administrator: "Administrator",
   assistant_consultant: "Assistant Consultant",
-  client_administrator: "Client Administrator",
-  client_user: "Client User",
 };
 
 export default function AccountSecurityPanel() {
@@ -175,7 +174,7 @@ export default function AccountSecurityPanel() {
               <p className="mt-2 min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-normal text-slate-700">
                 {profile?.active ? "Active" : "Inactive"}
                 {profile?.roles.length
-                  ? ` · ${profile.roles.map((role) => roleLabels[role] || role).join(", ")}`
+                  ? ` · ${profile.roles.map((role) => roleLabels[role] || getWorkspaceRoleLabel(role)).join(", ")}`
                   : ""}
               </p>
             </div>
