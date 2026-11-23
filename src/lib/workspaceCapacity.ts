@@ -28,6 +28,12 @@ export function formatActiveUserLimit(limit: ActiveUserLimit): string {
   return limit === null ? "Unlimited" : String(limit);
 }
 
+export function canWorkspaceAcceptFirstManager(
+  limit: ActiveUserLimit,
+): boolean {
+  return limit === null || (isValidActiveUserLimit(limit) && limit >= 1);
+}
+
 export function countActiveOperationalUsers(
   memberships: OperationalMembershipInput[],
 ): number {

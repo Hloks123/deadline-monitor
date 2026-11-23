@@ -388,6 +388,51 @@ test("account-only invitation creates no organisation assignment", () => {
   );
 });
 
+test("Workspace creation accepts finite and Unlimited limits and rejects invalid limits", () => {
+  const { isValidActiveUserLimit, canWorkspaceAcceptFirstManager } =
+    require("../workspaceCapacity.ts");
+  assert.equal(isValidActiveUserLimit(1), true);
+  assert.equal(isValidActiveUserLimit(10), true);
+  assert.equal(isValidActiveUserLimit(null), true);
+  assert.equal(isValidActiveUserLimit(0), false);
+  assert.equal(isValidActiveUserLimit(-1), false);
+  assert.equal(canWorkspaceAcceptFirstManager(1), true);
+  assert.equal(canWorkspaceAcceptFirstManager(null), true);
+  assert.equal(canWorkspaceAcceptFirstManager(0), false);
+});
+
+test("first Workspace Manager is active, separate, and counts toward capacity", () => {
+  const { countActiveOperationalUsers } = require("../workspaceCapacity.ts");
+  const creator = {
+    userId: "administrator-1",
+    role: "administrator",
+    active: true,
+    profileActive: true,
+  };
+  const firstManager = {
+    userId: "manager-1",
+    role: "client_administrator",
+    active: true,
+    profileActive: true,
+  };
+  assert.equal(countActiveOperationalUsers([creator]), 0);
+  assert.equal(countActiveOperationalUsers([firstManager]), 1);
+  assert.equal(
+    countActiveOperationalUsers([
+      creator,
+      firstManager,
+    ]),
+    1,
+  );
+  assert.equal(
+    countActiveOperationalUsers([
+      firstManager,
+      { ...firstManager, active: false },
+    ]),
+    1,
+  );
+});
+
 test("deactivation and reactivation preserve membership state", () => {
   const existingMembership = {
     organisationId: "org-a",

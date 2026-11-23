@@ -14,6 +14,7 @@ export type AdminAuditAction =
   | "user.password_reset_requested";
 
 export type WorkspaceAdminAuditAction =
+  | "workspace.created"
   | "user.invited"
   | "workspace.active_user_limit.created"
   | "workspace.active_user_limit.changed"

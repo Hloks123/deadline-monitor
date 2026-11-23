@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/audit";
+import { prepareAdminAuditEvent } from "@/lib/admin/audit";
 import { getWorkspaceAccess } from "@/lib/auth/workspace";
 import {
   adminServiceUnavailable,
@@ -145,6 +145,19 @@ export async function POST(request: Request) {
     typeof input.reminderChannel === "string"
       ? input.reminderChannel.toLowerCase()
       : "";
+  const firstManagerId =
+    typeof input.firstManagerId === "string"
+      ? input.firstManagerId
+      : "";
+  const activeUserLimitInput = input.activeUserLimit;
+  const activeUserLimit =
+    activeUserLimitInput === null
+      ? null
+      : typeof activeUserLimitInput === "number" &&
+          Number.isSafeInteger(activeUserLimitInput) &&
+          activeUserLimitInput > 0
+        ? activeUserLimitInput
+        : undefined;
 
   if (
     !name ||
@@ -153,7 +166,9 @@ export async function POST(request: Request) {
     !packages.has(servicePackage) ||
     !statuses.has(status) ||
     !isValidTimezone(timezone) ||
-    !["email", "phone", "whatsapp"].includes(reminderChannel)
+    !["email", "phone", "whatsapp"].includes(reminderChannel) ||
+    activeUserLimit === undefined ||
+    firstManagerId === ""
   ) {
     return invalidRequest("Review the organisation details and try again.");
   }
@@ -161,35 +176,20 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   if (!admin) return adminServiceUnavailable();
 
-  const { data: existing, error: existingError } = await admin
-    .from("organisations")
-    .select("id, name");
-  if (existingError) return safeBackendFailure();
-  if (
-    (existing ?? []).some(
-      (organisation) =>
-        organisation.name.trim().toLocaleLowerCase() ===
-        name.toLocaleLowerCase(),
-    )
-  ) {
-    return NextResponse.json(
-      { error: "An organisation with this name already exists." },
-      { status: 409 },
-    );
-  }
-
-  const { data, error } = await admin
-    .from("organisations")
-    .insert({
-      name,
-      registration_number: registrationNumber || null,
-      service_package: servicePackage,
-      status,
-      timezone,
-      reminder_preferences: { preferredChannel: reminderChannel },
-    })
-    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit")
-    .single();
+  const { data, error } = await auth.supabase.rpc(
+    "create_workspace_with_first_manager",
+    {
+      target_actor_id: auth.access.userId,
+      target_name: name,
+      target_registration_number: registrationNumber || null,
+      target_service_package: servicePackage,
+      target_status: status,
+      target_timezone: timezone,
+      target_reminder_preferences: { preferredChannel: reminderChannel },
+      target_active_user_limit: activeUserLimit,
+      target_first_manager_id: firstManagerId,
+    },
+  );
   if (error) {
     if (error.code === "23505") {
       return NextResponse.json(
@@ -200,22 +200,19 @@ export async function POST(request: Request) {
     return safeBackendFailure();
   }
 
-  const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
-    action: "workspace.active_user_limit.created",
-    actorId: auth.access.userId,
-    organisationId: data.id,
-    previousValue: null,
-    newValue: { active_user_limit: data.active_user_limit ?? null },
-  });
-  if (!auditResult.ok) return safeBackendFailure();
-
+  if (!data || typeof data !== "object") return safeBackendFailure();
+  const result = data as Record<string, unknown>;
+  const organisation = result.organisation;
+  if (!organisation || typeof organisation !== "object") {
+    return safeBackendFailure();
+  }
   const audit = prepareAdminAuditEvent(
     "organisation.created",
     auth.access.userId,
-    data.id,
+    String((organisation as Record<string, unknown>).id ?? ""),
   );
   return NextResponse.json(
-    { organisation: data, audit: { prepared: true, persisted: false, event: audit } },
+    { organisation, firstManagerMembership: result.firstManagerMembership, audit: { prepared: true, persisted: true, event: audit } },
     { status: 201 },
   );
 }

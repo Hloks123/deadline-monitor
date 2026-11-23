@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import type {
   ManagedOrganisation,
   ManagedOrganisationContact,
@@ -70,6 +70,15 @@ export default function OrganisationForm({
     preferredReminderChannel(initialOrganisation?.reminder_preferences),
   );
   const [organisationId, setOrganisationId] = useState(initialOrganisation?.id || "");
+  const [activeUserLimitMode, setActiveUserLimitMode] = useState(
+    initialOrganisation?.active_user_limit === null ? "unlimited" : "finite",
+  );
+  const [activeUserLimit, setActiveUserLimit] = useState(
+    initialOrganisation?.active_user_limit?.toString() || "",
+  );
+  const [firstManagerId, setFirstManagerId] = useState("");
+  const [activeUsers, setActiveUsers] = useState<Array<{ id: string; name: string; email: string | null }>>([]);
+  const [managerLoadError, setManagerLoadError] = useState("");
   const [contacts, setContacts] = useState<ContactDraft[]>(() =>
     initialOrganisation?.contacts?.length
       ? initialOrganisation.contacts.map((contact) => contactDraft(contact))
@@ -77,6 +86,45 @@ export default function OrganisationForm({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (organisationId) return;
+    let cancelled = false;
+    void fetch("/api/admin/users", { cache: "no-store" })
+      .then(async (response) => {
+        const result = (await response.json()) as {
+          users?: Array<{
+            id: string;
+            name: string;
+            email: string | null;
+            active: boolean;
+            memberships: Array<{ role: string; active: boolean }>;
+            platformRoles: Array<{ role: string; active: boolean }>;
+          }>;
+          error?: string;
+        };
+        if (!response.ok) throw new Error(result.error || "Active users could not be loaded.");
+        const eligible = (result.users ?? []).filter((user) =>
+          user.active &&
+          !user.memberships.some(({ role, active }) =>
+            active && (
+              role === "assistant_consultant" ||
+              role === "client_administrator" ||
+              role === "client_user"
+            ),
+          ),
+        );
+        if (!cancelled) setActiveUsers(eligible.map(({ id, name, email }) => ({ id, name, email })));
+      })
+      .catch((loadError: unknown) => {
+        if (!cancelled) {
+          setManagerLoadError(loadError instanceof Error ? loadError.message : "Active users could not be loaded.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [organisationId]);
 
   function updateContact(index: number, patch: Partial<ContactDraft>) {
     setContacts((current) =>
@@ -97,6 +145,19 @@ export default function OrganisationForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!organisationId) {
+      if (activeUserLimitMode === "finite") {
+        const parsedLimit = Number(activeUserLimit);
+        if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1) {
+          setError("Enter a positive active-user limit or choose Unlimited.");
+          return;
+        }
+      }
+      if (!firstManagerId) {
+        setError("Select the first active Workspace Manager.");
+        return;
+      }
+    }
     const authorisedContacts = contacts.filter((contact) => contact.authorised);
     if (
       contacts.some((contact) => !contact.name.trim()) ||
@@ -128,6 +189,13 @@ export default function OrganisationForm({
             status,
             timezone,
             reminderChannel,
+            activeUserLimit:
+              !organisationId && activeUserLimitMode === "unlimited"
+                ? null
+                : !organisationId
+                  ? Number(activeUserLimit)
+                  : undefined,
+            firstManagerId: !organisationId ? firstManagerId : undefined,
           }),
         },
       );
@@ -237,6 +305,55 @@ export default function OrganisationForm({
           </select>
         </label>
       </section>
+      {!organisationId && (
+        <section className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 sm:grid-cols-2">
+          <h2 className="text-xl font-bold text-slate-950 sm:col-span-2">Workspace capacity and first Manager</h2>
+          <label className="font-semibold text-slate-700">
+            Active-user limit
+            <select
+              value={activeUserLimitMode}
+              onChange={(event) => setActiveUserLimitMode(event.target.value)}
+              className={fieldClass}
+            >
+              <option value="finite">Finite limit</option>
+              <option value="unlimited">Unlimited</option>
+            </select>
+          </label>
+          {activeUserLimitMode === "finite" && (
+            <label className="font-semibold text-slate-700">
+              Maximum active users
+              <input
+                required
+                type="number"
+                min="1"
+                step="1"
+                value={activeUserLimit}
+                onChange={(event) => setActiveUserLimit(event.target.value)}
+                className={fieldClass}
+              />
+            </label>
+          )}
+          <label className="font-semibold text-slate-700 sm:col-span-2">
+            First Workspace Manager
+            <select
+              required
+              value={firstManagerId}
+              onChange={(event) => setFirstManagerId(event.target.value)}
+              className={fieldClass}
+            >
+              <option value="">Select an existing active user</option>
+              {activeUsers.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name}{user.email ? ` — ${user.email}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {managerLoadError && (
+            <p role="alert" className="text-sm text-red-700 sm:col-span-2">{managerLoadError}</p>
+          )}
+        </section>
+      )}
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
