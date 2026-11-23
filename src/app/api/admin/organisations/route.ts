@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     if (!admin) return adminServiceUnavailable();
     let query = admin
       .from("organisations")
-      .select("id, name, registration_number, service_package, status, timezone, reminder_preferences")
+      .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit")
       .order("name");
     if (!includeInactive) query = query.eq("status", "active");
     const { data, error } = await query;
@@ -90,7 +90,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabase
     .from("organisations")
-    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, created_at, updated_at")
+    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit, created_at, updated_at")
     .eq("status", "active")
     .order("name");
   if (error) return safeBackendFailure();
@@ -188,7 +188,7 @@ export async function POST(request: Request) {
       timezone,
       reminder_preferences: { preferredChannel: reminderChannel },
     })
-    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences")
+    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit")
     .single();
   if (error) {
     if (error.code === "23505") {

@@ -8,6 +8,7 @@ export type ManagedOrganisation = {
   status: string;
   timezone: string;
   reminder_preferences: unknown;
+  active_user_limit: number | null;
   contacts?: ManagedOrganisationContact[];
 };
 

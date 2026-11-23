@@ -103,7 +103,7 @@ export async function PATCH(
       reminder_preferences: { preferredChannel: reminderChannel },
     })
     .eq("id", organisationId)
-    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences")
+    .select("id, name, registration_number, service_package, status, timezone, reminder_preferences, active_user_limit")
     .maybeSingle();
   if (error?.code === "23505") {
     return NextResponse.json(

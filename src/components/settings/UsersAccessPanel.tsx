@@ -19,7 +19,12 @@ type ManagedUser = {
   memberships: ManagedMembership[];
 };
 
-type OrganisationOption = { id: string; name: string; status: string };
+type OrganisationOption = {
+  id: string;
+  name: string;
+  status: string;
+  active_user_limit: number | null;
+};
 type UserRole =
   | "administrator"
   | "assistant_consultant"

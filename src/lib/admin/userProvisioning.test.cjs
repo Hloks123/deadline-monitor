@@ -32,6 +32,22 @@ const {
 } = require("./userProvisioning.ts");
 const { parseOrganisationContacts } = require("./organisationContacts.ts");
 const { getWorkspaceRoleLabel } = require("../workspaceRoles.ts");
+const {
+  formatActiveUserLimit,
+  isValidActiveUserLimit,
+} = require("../workspaceCapacity.ts");
+
+test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
+  assert.equal(isValidActiveUserLimit(5), true);
+  assert.equal(isValidActiveUserLimit(10), true);
+  assert.equal(isValidActiveUserLimit(25), true);
+  assert.equal(isValidActiveUserLimit(null), true);
+  assert.equal(formatActiveUserLimit(10), "10");
+  assert.equal(formatActiveUserLimit(null), "Unlimited");
+  assert.equal(isValidActiveUserLimit(0), false);
+  assert.equal(isValidActiveUserLimit(-1), false);
+  assert.equal(isValidActiveUserLimit(1.5), false);
+});
 
 test("legacy client membership values map to target Workspace role labels", () => {
   assert.equal(getWorkspaceRoleLabel("client_administrator"), "Workspace Manager");
