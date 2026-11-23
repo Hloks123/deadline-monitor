@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import {
   adminServiceUnavailable,
+  invalidRequest,
+  isRecord,
+  readJson,
+  requireSameOrigin,
   safeBackendFailure,
 } from "@/lib/admin/authorization";
+import { recordWorkspaceAdminAudit } from "@/lib/admin/audit";
 import { getWorkspaceAccess } from "@/lib/auth/workspace";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -105,5 +110,106 @@ export async function GET(request: Request) {
   return NextResponse.json(
     { members, searchResults, usage },
     { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+export async function POST(request: Request) {
+  const originError = requireSameOrigin(request);
+  if (originError) return originError;
+  const body = await readJson(request);
+  if (
+    !isRecord(body) ||
+    typeof body.userId !== "string" ||
+    typeof body.role !== "string" ||
+    !["client_administrator", "client_user"].includes(body.role)
+  ) {
+    return invalidRequest("Choose an existing active user and Workspace role.");
+  }
+
+  const context = await getSeniorManagerContext();
+  if ("response" in context) return context.response;
+  const admin = createAdminClient();
+  if (!admin) return adminServiceUnavailable();
+
+  const { data: profile, error: profileError } = await admin
+    .from("profiles")
+    .select("id, display_name, email, active")
+    .eq("id", body.userId)
+    .maybeSingle();
+  if (profileError) return safeBackendFailure();
+  if (!profile) {
+    return NextResponse.json(
+      { error: "The selected user could not be found." },
+      { status: 404 },
+    );
+  }
+  if (!profile.active) {
+    return NextResponse.json(
+      { error: "Inactive users cannot be assigned Workspace access." },
+      { status: 409 },
+    );
+  }
+
+  const { data: existingMembership, error: membershipError } = await admin
+    .from("organisation_memberships")
+    .select("id, role, active")
+    .eq("organisation_id", context.membership.organisationId)
+    .eq("user_id", body.userId)
+    .maybeSingle();
+  if (membershipError) return safeBackendFailure();
+  if (existingMembership?.active) {
+    return NextResponse.json(
+      { error: "This user already has access to this Workspace." },
+      { status: 409 },
+    );
+  }
+  if (existingMembership && !existingMembership.active) {
+    return NextResponse.json(
+      { error: "This user has inactive historical access. Reactivation is not available here." },
+      { status: 409 },
+    );
+  }
+
+  const { data: insertedMembership, error: insertError } = await admin
+    .from("organisation_memberships")
+    .insert({
+      organisation_id: context.membership.organisationId,
+      user_id: body.userId,
+      role: body.role,
+      active: true,
+    })
+    .select("id, role, active")
+    .maybeSingle();
+  if (insertError) return safeBackendFailure();
+  if (!insertedMembership) {
+    return safeBackendFailure();
+  }
+
+  const auditResult = await recordWorkspaceAdminAudit(context.supabase, {
+    action: "workspace.membership.added",
+    actorId: context.access.userId,
+    affectedUserId: body.userId,
+    organisationId: context.membership.organisationId,
+    membershipId: insertedMembership.id,
+    previousValue: null,
+    newValue: {
+      role: body.role,
+      active: true,
+    },
+  });
+  if (!auditResult.ok) return safeBackendFailure();
+
+  return NextResponse.json(
+    {
+      status: "added",
+      member: {
+        id: profile.id,
+        name: profile.display_name,
+        email: profile.email || "",
+        role: insertedMembership.role,
+        active: insertedMembership.active,
+      },
+    },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
   );
 }

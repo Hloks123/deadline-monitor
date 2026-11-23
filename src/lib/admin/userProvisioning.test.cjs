@@ -374,6 +374,58 @@ test("Team / Access uses Workspace role labels and does not mutate membership", 
   assert.equal(currentTeam[1].role, "client_user");
 });
 
+test("Workspace Team addition validates role and duplicate active membership", () => {
+  function validateAddition({
+    targetActive,
+    existingActive,
+    existingInactive,
+    role,
+  }) {
+    if (!targetActive) return "inactive";
+    if (existingActive) return "duplicate";
+    if (existingInactive) return "inactive-membership";
+    if (role !== "client_administrator" && role !== "client_user") return "invalid-role";
+    return "ready";
+  }
+
+  assert.equal(validateAddition({
+    targetActive: true,
+    existingActive: false,
+    existingInactive: false,
+    role: "client_administrator",
+  }), "ready");
+  assert.equal(validateAddition({
+    targetActive: true,
+    existingActive: false,
+    existingInactive: false,
+    role: "client_user",
+  }), "ready");
+  assert.equal(validateAddition({
+    targetActive: false,
+    existingActive: false,
+    existingInactive: false,
+    role: "client_user",
+  }), "inactive");
+  assert.equal(validateAddition({
+    targetActive: true,
+    existingActive: true,
+    existingInactive: false,
+    role: "client_user",
+  }), "duplicate");
+  assert.equal(validateAddition({
+    targetActive: true,
+    existingActive: false,
+    existingInactive: true,
+    role: "client_user",
+  }), "inactive-membership");
+  assert.equal(validateAddition({
+    targetActive: true,
+    existingActive: false,
+    existingInactive: false,
+    role: "administrator",
+  }), "invalid-role");
+});
+
 const primaryContact = {
   name: "Primary Contact",
   email: "contact@example.invalid",

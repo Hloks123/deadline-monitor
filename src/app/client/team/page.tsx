@@ -20,6 +20,10 @@ export default function ClientTeamPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [assignmentRole, setAssignmentRole] = useState<"client_administrator" | "client_user">("client_user");
+  const [adding, setAdding] = useState(false);
+  const [success, setSuccess] = useState("");
   const [usage, setUsage] = useState<null | { activeUsers: number; limit: number | null; unlimited: boolean; remaining: number | null; overLimit: boolean }>(null);
   const [error, setError] = useState("");
 
@@ -66,6 +70,38 @@ export default function ClientTeamPage() {
     return () => window.clearTimeout(timer);
   }, [loadMembers, search]);
 
+  async function addUser() {
+    if (!selectedUserId) {
+      setError("Select an existing active user.");
+      return;
+    }
+    setAdding(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/client/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: selectedUserId,
+          role: assignmentRole,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(errorFrom(result, "The user could not be added."));
+      }
+      setSuccess("User added to the Workspace.");
+      setSelectedUserId("");
+      setSearch("");
+      await loadMembers();
+    } catch (addError) {
+      setError(addError instanceof Error ? addError.message : "The user could not be added.");
+    } finally {
+      setAdding(false);
+    }
+  }
+
   return (
     <ClientWorkspaceShell title="Team / Access">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
@@ -76,6 +112,7 @@ export default function ClientTeamPage() {
           </p>
         </section>
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">{error}</p>}
+        {success && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">{success}</p>}
         <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
           <div>
             <h3 className="font-bold text-slate-950">Workspace capacity</h3>
@@ -112,11 +149,47 @@ export default function ClientTeamPage() {
                     `${user.name} ${user.email}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
                   )
                   .map((user) => (
-                    <div key={user.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="font-semibold text-slate-900">{user.name}</span>
-                      <span className="text-sm text-slate-600">{user.email}</span>
+                    <div key={user.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <label className="flex cursor-pointer items-center gap-3">
+                        <input
+                          type="radio"
+                          name="selected-team-user"
+                          checked={selectedUserId === user.id}
+                          onChange={() => setSelectedUserId(user.id)}
+                        />
+                        <span>
+                          <span className="block font-semibold text-slate-900">{user.name}</span>
+                          <span className="block text-sm text-slate-600">{user.email}</span>
+                        </span>
+                      </label>
+                      {members.some((member) => member.id === user.id) && (
+                        <span className="text-xs font-semibold text-slate-500">Already has Workspace access</span>
+                      )}
                     </div>
                   ))}
+              </div>
+            )}
+            {selectedUserId && (
+              <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-[1fr_auto]">
+                <label className="text-sm font-semibold text-slate-700">
+                  Workspace role
+                  <select
+                    value={assignmentRole}
+                    onChange={(event) => setAssignmentRole(event.target.value as "client_administrator" | "client_user")}
+                    className={`${fieldClass} mt-1`}
+                  >
+                    <option value="client_user">Workspace Member</option>
+                    <option value="client_administrator">Workspace Manager</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={adding}
+                  onClick={() => void addUser()}
+                  className="min-h-11 self-end rounded-lg bg-teal-700 px-5 font-semibold text-white disabled:opacity-60"
+                >
+                  {adding ? "Adding..." : "Add to Workspace"}
+                </button>
               </div>
             )}
           </section>
