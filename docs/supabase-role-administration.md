@@ -4,7 +4,7 @@
 
 `platform_roles` holds trusted platform roles (`main_consultant` and `administrator`). `organisation_memberships` holds `assistant_consultant`, `client_administrator`, and `client_user` assignments. Auth metadata, profile fields, browser parameters, and localStorage are not authorization sources.
 
-The main consultant can access every active organisation through RLS. Assistant consultants and client users require an active membership in an active organisation. A platform administrator does not receive automatic operational tenant access; platform administration routes explicitly authorize the actions they support.
+The main consultant retains platform authority but does not receive automatic operational tenant access. Operational Workspace access requires an active organisation membership. Assistant consultants and client users require an active membership in an active organisation. A platform administrator does not receive automatic operational tenant access; platform administration routes explicitly authorize the actions they support.
 
 The final role migration is `20261112100000_final_platform_role_model.sql`. It creates the final platform-role model directly from the deployed tenant/auth foundation; the obsolete unpushed draft migration was removed. It does not infer a global platform role from an organisation membership.
 

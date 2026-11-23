@@ -67,17 +67,57 @@ async function accessFor(options, identity = user) {
   });
 }
 
-await check("main consultant defaults to consultant workspace without memberships", async () => {
+await check("main consultant is platform-only without an organisation membership", async () => {
   const access = await accessFor({ platformRoles: ["main_consultant"] });
   return (
     access.status === "authorized" &&
     access.defaultWorkspace === "consultant" &&
-    getWorkspacePath(access) === "/dashboard" &&
+    getWorkspacePath(access) === "/settings" &&
+    !canAccessWorkspace(access, "consultant") &&
+    !canAccessConsultantRoute(access, "/clients") &&
+    canAccessConsultantRoute(access, "/account") &&
+    canAccessConsultantRoute(access, "/settings") &&
+    !canAccessConsultantRoute(access, "/clients/new") &&
+    !canAccessWorkspace(access, "client")
+  );
+});
+
+await check("main consultant with assistant membership gets scoped consultant access", async () => {
+  const access = await accessFor({
+    platformRoles: ["main_consultant"],
+    memberships: [
+      { organisation_id: "fictional-org-a", role: "assistant_consultant" },
+    ],
+  });
+  return (
+    access.status === "authorized" &&
+    access.defaultWorkspace === "consultant" &&
     canAccessWorkspace(access, "consultant") &&
     canAccessConsultantRoute(access, "/clients") &&
-    canAccessConsultantRoute(access, "/account") &&
-    canAccessConsultantRoute(access, "/clients/new") &&
+    canAccessConsultantRoute(access, "/settings") &&
     !canAccessWorkspace(access, "client")
+  );
+});
+
+await check("administrator can hold independent client workspace membership", async () => {
+  const access = await accessFor({
+    platformRoles: ["administrator"],
+    memberships: [
+      {
+        organisation_id: "fictional-org-a",
+        role: "client_user",
+        is_primary: false,
+        job_title: "",
+      },
+    ],
+  });
+  return (
+    access.status === "authorized" &&
+    access.defaultWorkspace === "client" &&
+    canAccessWorkspace(access, "client") &&
+    !canAccessWorkspace(access, "consultant") &&
+    canAccessConsultantRoute(access, "/settings") &&
+    canAccessConsultantRoute(access, "/account")
   );
 });
 
@@ -161,14 +201,16 @@ await check("platform consultant role overrides scoped assistant memberships", a
   );
 });
 
-await check("main consultant keeps authority when also assigned administrator role", async () => {
+await check("main consultant plus administrator has no workspace access without membership", async () => {
   const access = await accessFor({
     platformRoles: ["administrator", "main_consultant"],
   });
   return (
     access.status === "authorized" &&
-    canAccessConsultantRoute(access, "/clients") &&
-    canAccessConsultantRoute(access, "/settings")
+    !canAccessWorkspace(access, "consultant") &&
+    !canAccessConsultantRoute(access, "/clients") &&
+    canAccessConsultantRoute(access, "/settings") &&
+    canAccessConsultantRoute(access, "/account")
   );
 });
 

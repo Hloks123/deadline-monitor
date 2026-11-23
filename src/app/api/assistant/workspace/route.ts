@@ -26,7 +26,6 @@ export async function GET() {
   const access = await getWorkspaceAccess(supabase);
   if (
     access.status !== "authorized" ||
-    access.platformRoles.includes("main_consultant") ||
     !access.memberships.some(({ role }) => role === "assistant_consultant")
   ) {
     return NextResponse.json(
@@ -182,6 +181,18 @@ export async function POST(request: Request) {
       { status: 404 },
     );
   }
+  if (
+    !auth.access.memberships.some(
+      ({ role, organisationId }) =>
+        role === "assistant_consultant" &&
+        organisationId === organisation.id,
+    )
+  ) {
+    return NextResponse.json(
+      { error: "Main consultant access requires an active organisation membership." },
+      { status: 403 },
+    );
+  }
   if (!isAssistantWorkspaceSnapshot(body.snapshot, organisation)) {
     return invalidRequest(
       "The imported data does not match the selected organisation.",
@@ -251,7 +262,6 @@ export async function PATCH(request: Request) {
   const access = await getWorkspaceAccess(supabase);
   if (
     access.status !== "authorized" ||
-    access.platformRoles.includes("main_consultant") ||
     !access.memberships.some(
       ({ role, organisationId }) =>
         role === "assistant_consultant" &&

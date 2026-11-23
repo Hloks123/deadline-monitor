@@ -7,11 +7,10 @@ type OrganisationMembership = {
 
 export function canAccessMonitoredRecordOrganisation(
   organisationId: string,
-  platformRoles: PlatformRole[],
+  _platformRoles: PlatformRole[],
   memberships: OrganisationMembership[],
 ) {
-  return platformRoles.includes("main_consultant") ||
-    memberships.some(
+  return memberships.some(
       (membership) =>
         membership.organisationId === organisationId &&
         membership.role === "assistant_consultant",

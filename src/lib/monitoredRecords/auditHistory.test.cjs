@@ -36,8 +36,8 @@ const {
   MonitoredRecordHistoryError,
 } = require("./repository.ts");
 
-test("history access is limited to main consultants and assigned assistants", () => {
-  assert.equal(canAccessMonitoredRecordOrganisation("org-a", ["main_consultant"], []), true);
+test("history access requires an assigned assistant membership", () => {
+  assert.equal(canAccessMonitoredRecordOrganisation("org-a", ["main_consultant"], []), false);
   assert.equal(
     canAccessMonitoredRecordOrganisation("org-a", [], [
       { organisationId: "org-a", role: "assistant_consultant" },

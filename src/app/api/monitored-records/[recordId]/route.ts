@@ -46,8 +46,7 @@ export async function GET(
     return NextResponse.json({ error: "Monitored record was not found." }, { status: 404 });
   }
 
-  const canAccess = access.platformRoles.includes("main_consultant") ||
-    access.memberships.some(
+  const canAccess = access.memberships.some(
       (membership) =>
         membership.organisationId === row.organisation_id &&
         membership.role === "assistant_consultant",

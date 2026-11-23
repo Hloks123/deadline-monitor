@@ -108,9 +108,9 @@ export async function getWorkspaceAccess(
     }];
   });
 
-  const hasConsultantAccess =
-    platformRoles.includes("main_consultant") ||
-    memberships.some(({ role }) => consultantRoles.has(role));
+  const hasConsultantAccess = memberships.some(({ role }) =>
+    consultantRoles.has(role),
+  );
   const clientMemberships = memberships.filter(({ role }) =>
     clientRoles.has(role),
   );
@@ -122,12 +122,18 @@ export async function getWorkspaceAccess(
     return { status: "no_membership" };
   }
   const hasClientAccess =
-    platformRoles.length === 0 &&
     !memberships.some(({ role }) => consultantRoles.has(role)) &&
     clientMemberships.length > 0;
   const hasAdministratorAccess = platformRoles.includes("administrator");
+  const hasPlatformConsultantAccess =
+    platformRoles.includes("main_consultant");
 
-  if (!hasConsultantAccess && !hasClientAccess && !hasAdministratorAccess) {
+  if (
+    !hasConsultantAccess &&
+    !hasClientAccess &&
+    !hasAdministratorAccess &&
+    !hasPlatformConsultantAccess
+  ) {
     return { status: "no_membership" };
   }
 
@@ -138,7 +144,10 @@ export async function getWorkspaceAccess(
     platformRoles,
     memberships,
     defaultWorkspace:
-      hasConsultantAccess || hasAdministratorAccess ? "consultant" : "client",
+      hasConsultantAccess ||
+      (!hasClientAccess && (hasAdministratorAccess || hasPlatformConsultantAccess))
+        ? "consultant"
+        : "client",
   };
 }
 
@@ -148,13 +157,9 @@ export function canAccessWorkspace(
 ): boolean {
   if (access.status !== "authorized") return false;
   if (workspace === "consultant") {
-    return (
-      access.platformRoles.includes("main_consultant") ||
-      access.memberships.some(({ role }) => consultantRoles.has(role))
-    );
+    return access.memberships.some(({ role }) => consultantRoles.has(role));
   }
   if (
-    access.platformRoles.length > 0 ||
     access.memberships.some(({ role }) => consultantRoles.has(role))
   ) {
     return false;
@@ -170,6 +175,22 @@ export function canAccessConsultantRoute(
   if (access.status !== "authorized") return false;
 
   const isMainConsultant = access.platformRoles.includes("main_consultant");
+  const hasAssistantMembership = access.memberships.some(
+    ({ role }) => role === "assistant_consultant",
+  );
+  if (!isMainConsultant && !hasAssistantMembership) {
+    if (access.platformRoles.includes("administrator")) {
+      return (
+        pathname === "/dashboard" ||
+        pathname === "/settings" ||
+        pathname === "/account"
+      );
+    }
+    return false;
+  }
+  if (isMainConsultant && !hasAssistantMembership) {
+    return pathname === "/settings" || pathname === "/account";
+  }
   if (!isMainConsultant && access.platformRoles.includes("administrator")) {
     return (
       pathname === "/dashboard" ||
@@ -179,7 +200,7 @@ export function canAccessConsultantRoute(
   }
 
   if (pathname === "/settings") {
-    return isMainConsultant;
+    return isMainConsultant || access.platformRoles.includes("administrator");
   }
   if (pathname === "/clients/new") {
     return isMainConsultant;
@@ -200,7 +221,12 @@ export function canAccessConsultantRoute(
 export function getWorkspacePath(
   access: Extract<WorkspaceAccess, { status: "authorized" }>,
 ): string {
-  return access.defaultWorkspace === "consultant"
-    ? "/dashboard"
-    : "/client/dashboard";
+  if (access.defaultWorkspace === "client") return "/client/dashboard";
+  if (
+    access.platformRoles.includes("main_consultant") &&
+    !access.memberships.some(({ role }) => role === "assistant_consultant")
+  ) {
+    return "/settings";
+  }
+  return "/dashboard";
 }
