@@ -35,6 +35,8 @@ const { getWorkspaceRoleLabel } = require("../workspaceRoles.ts");
 const {
   formatActiveUserLimit,
   isValidActiveUserLimit,
+  calculateWorkspaceUsage,
+  countActiveOperationalUsers,
 } = require("../workspaceCapacity.ts");
 
 test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
@@ -47,6 +49,86 @@ test("Workspace active-user limits support finite, Unlimited, and invalid values
   assert.equal(isValidActiveUserLimit(0), false);
   assert.equal(isValidActiveUserLimit(-1), false);
   assert.equal(isValidActiveUserLimit(1.5), false);
+});
+
+test("Workspace usage counts active operational users and detects capacity states", () => {
+  assert.deepEqual(calculateWorkspaceUsage(8, null), {
+    activeUsers: 8,
+    limit: null,
+    unlimited: true,
+    remaining: null,
+    overLimit: false,
+  });
+  assert.deepEqual(calculateWorkspaceUsage(8, 10), {
+    activeUsers: 8,
+    limit: 10,
+    unlimited: false,
+    remaining: 2,
+    overLimit: false,
+  });
+  assert.deepEqual(calculateWorkspaceUsage(10, 10), {
+    activeUsers: 10,
+    limit: 10,
+    unlimited: false,
+    remaining: 0,
+    overLimit: false,
+  });
+  assert.deepEqual(calculateWorkspaceUsage(12, 10), {
+    activeUsers: 12,
+    limit: 10,
+    unlimited: false,
+    remaining: 0,
+    overLimit: true,
+  });
+});
+
+test("operational membership counting distinguishes active users and duplicate roles", () => {
+  const manager = {
+    role: "client_administrator",
+    active: true,
+    profileActive: true,
+    userId: "manager-1",
+  };
+  const member = {
+    role: "client_user",
+    active: true,
+    profileActive: true,
+    userId: "member-1",
+  };
+  const assistant = {
+    role: "assistant_consultant",
+    active: true,
+    profileActive: true,
+    userId: "assistant-1",
+  };
+  const administratorOnly = {
+    role: "administrator",
+    active: true,
+    profileActive: true,
+    userId: "admin-1",
+  };
+
+  assert.equal(countActiveOperationalUsers([manager]), 1);
+  assert.equal(countActiveOperationalUsers([member]), 1);
+  assert.equal(countActiveOperationalUsers([{ ...member, active: false }]), 0);
+  assert.equal(countActiveOperationalUsers([{ ...member, profileActive: false }]), 0);
+  assert.equal(countActiveOperationalUsers([administratorOnly]), 0);
+  assert.equal(countActiveOperationalUsers([]), 0);
+  assert.equal(countActiveOperationalUsers([manager, member, assistant]), 3);
+  assert.equal(
+    countActiveOperationalUsers([
+      { ...manager, role: "administrator" },
+      { ...manager, role: "client_administrator" },
+    ]),
+    1,
+  );
+  assert.equal(
+    countActiveOperationalUsers([
+      { ...member, role: "administrator" },
+      { ...member, role: "client_user" },
+    ]),
+    1,
+  );
 });
 
 test("legacy client membership values map to target Workspace role labels", () => {
