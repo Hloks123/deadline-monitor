@@ -3,6 +3,7 @@ import { prepareAdminAuditEvent, recordWorkspaceAdminAudit } from "@/lib/admin/a
 import {
   adminServiceUnavailable,
   invalidRequest,
+  isAdministrator,
   isMainConsultant,
   readJson,
   requireSameOrigin,
@@ -67,20 +68,6 @@ export async function PATCH(
     });
   }
 
-  const { data: mainRole, error: roleLookupError } = await admin
-    .from("platform_roles")
-    .select("user_id")
-    .eq("user_id", userId)
-    .eq("role", "main_consultant")
-    .maybeSingle();
-  if (roleLookupError) return safeBackendFailure();
-  if (mainRole) {
-    return NextResponse.json(
-      { error: "Administrator access cannot be changed through this workflow." },
-      { status: 403 },
-    );
-  }
-
   let auditAction:
     | "user.profile_status_changed"
     | "user.membership_changed"
@@ -93,16 +80,45 @@ export async function PATCH(
       .eq("id", userId)
       .maybeSingle();
     const previousActive = existingProfile?.active;
-    const authUpdate = await admin.auth.admin.updateUserById(
-      userId,
-      { ban_duration: input.active ? "0s" : "876000h" },
-    );
-    if (authUpdate.error) return safeBackendFailure();
+    if (previousActive === true && input.active === false) {
+      const { data: targetRoles } = await admin
+        .from("platform_roles")
+        .select("role, active")
+        .eq("user_id", userId);
+      const targetIsAdministrator = (targetRoles ?? []).some(
+        ({ role, active }) =>
+          active && (role === "administrator" || role === "main_consultant"),
+      );
+      if (targetIsAdministrator) {
+        const { data: remainingCount, error: countError } = await admin.rpc(
+          "get_active_administrator_count",
+          { excluded_user_id: userId, excluded_role: null },
+        );
+        if (countError) return safeBackendFailure();
+        if (typeof remainingCount !== "number" || remainingCount < 1) {
+          return NextResponse.json(
+            { error: "At least one active Administrator must remain." },
+            { status: 409 },
+          );
+        }
+      }
+    }
     const { error: profileError } = await admin
       .from("profiles")
       .update({ active: input.active })
       .eq("id", userId);
     if (profileError) return safeBackendFailure();
+    const authUpdate = await admin.auth.admin.updateUserById(
+      userId,
+      { ban_duration: input.active ? "0s" : "876000h" },
+    );
+    if (authUpdate.error) {
+      await admin
+        .from("profiles")
+        .update({ active: previousActive ?? true })
+        .eq("id", userId);
+      return safeBackendFailure();
+    }
     if (previousActive !== input.active) {
       const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
         action: input.active
@@ -238,7 +254,7 @@ export async function PATCH(
     input.role === "administrator" &&
     typeof input.active === "boolean"
   ) {
-    if (!isMainConsultant(auth.access)) {
+    if (!isMainConsultant(auth.access) && !isAdministrator(auth.access)) {
       return NextResponse.json(
         { error: "Only an Administrator can manage Administrator access." },
         { status: 403 },
@@ -250,6 +266,19 @@ export async function PATCH(
       .eq("user_id", userId)
       .eq("role", "administrator")
       .maybeSingle();
+    if (existingRole?.active === true && input.active === false) {
+      const { data: remainingCount, error: countError } = await admin.rpc(
+        "get_active_administrator_count",
+        { excluded_user_id: userId, excluded_role: "administrator" },
+      );
+      if (countError) return safeBackendFailure();
+      if (typeof remainingCount !== "number" || remainingCount < 1) {
+        return NextResponse.json(
+          { error: "At least one active Administrator must remain." },
+          { status: 409 },
+        );
+      }
+    }
     const { error } = await admin
       .from("platform_roles")
       .upsert(

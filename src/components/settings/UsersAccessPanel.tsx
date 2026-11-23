@@ -88,7 +88,10 @@ export default function UsersAccessPanel() {
       };
       if (accessResponse.ok && accessResult.status === "authorized") {
         const platformRoles = accessResult.platformRoles ?? [];
-        setCanAssignAdministrator(platformRoles.includes("main_consultant"));
+        setCanAssignAdministrator(
+          platformRoles.includes("main_consultant") ||
+            platformRoles.includes("administrator"),
+        );
         setCanManageAssistantAssignments(platformRoles.includes("main_consultant"));
       } else {
         setCanAssignAdministrator(false);

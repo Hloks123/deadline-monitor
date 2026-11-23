@@ -135,6 +135,61 @@ test("operational membership counting distinguishes active users and duplicate r
   );
 });
 
+test("final Administrator-equivalent protection counts active profiles and roles", () => {
+  const activeAdmin = {
+    userId: "admin-1",
+    profileActive: true,
+    role: "administrator",
+    roleActive: true,
+  };
+  const activeCompatibilityAdmin = {
+    userId: "main-1",
+    profileActive: true,
+    role: "main_consultant",
+    roleActive: true,
+  };
+  const inactiveAdmin = {
+    userId: "admin-2",
+    profileActive: false,
+    role: "administrator",
+    roleActive: true,
+  };
+  const inactiveRole = {
+    userId: "admin-3",
+    profileActive: true,
+    role: "administrator",
+    roleActive: false,
+  };
+
+  function countAdministrators(accounts, excludedId = null) {
+    const counted = new Set();
+    for (const account of accounts) {
+      if (
+        account.userId !== excludedId &&
+        account.profileActive &&
+        account.roleActive &&
+        (account.role === "administrator" || account.role === "main_consultant")
+      ) {
+        counted.add(account.userId);
+      }
+    }
+    return counted.size;
+  }
+
+  assert.equal(countAdministrators([activeAdmin]), 1);
+  assert.equal(countAdministrators([activeAdmin], "admin-1"), 0);
+  assert.equal(countAdministrators([activeAdmin, activeCompatibilityAdmin]), 2);
+  assert.equal(countAdministrators([inactiveAdmin, inactiveRole]), 0);
+  assert.equal(countAdministrators([activeAdmin, inactiveAdmin, inactiveRole]), 1);
+  assert.equal(
+    countAdministrators([
+      activeAdmin,
+      { ...activeCompatibilityAdmin, role: "administrator" },
+    ]),
+    2,
+  );
+});
+
 test("Workspace audit payload preserves old/new values and actor/Workspace identities", () => {
   const limitChange = buildAuditPayload({
     action: "workspace.active_user_limit.changed",

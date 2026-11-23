@@ -329,13 +329,14 @@ export async function POST(request: Request) {
     ? input.organisationIds
     : [];
   const isMain = isMainConsultant(auth.access);
+  const isAdmin = isAdministrator(auth.access);
 
   if (
     !name ||
     name.length > 120 ||
     !isEmail(email) ||
     !userRoles.has(role) ||
-    (role === "administrator" && !isMain) ||
+    (role === "administrator" && !isMain && !isAdmin) ||
     organisationIds.some(
       (id) => typeof id !== "string" || !uuidPattern.test(id),
     )
