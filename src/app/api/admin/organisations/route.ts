@@ -66,6 +66,37 @@ export async function GET(request: Request) {
     if (error) return safeBackendFailure();
     const organisations = data ?? [];
     const organisationIds = organisations.map(({ id }) => id);
+    const usageEntries = await Promise.all(
+      organisations.map(async (organisation) => {
+        const usageResult = await admin.rpc("get_workspace_usage", {
+          target_organisation_id: organisation.id,
+        });
+        if (usageResult.error || !usageResult.data || typeof usageResult.data !== "object") {
+          return [organisation.id, null] as const;
+        }
+        const value = usageResult.data as Record<string, unknown>;
+        if (
+          typeof value.activeUsers !== "number" ||
+          !(value.limit === null ||
+            (typeof value.limit === "number" &&
+              Number.isSafeInteger(value.limit) &&
+              value.limit > 0)) ||
+          typeof value.unlimited !== "boolean" ||
+          !(value.remaining === null || typeof value.remaining === "number") ||
+          typeof value.overLimit !== "boolean"
+        ) {
+          return [organisation.id, null] as const;
+        }
+        return [organisation.id, {
+          activeUsers: value.activeUsers,
+          limit: value.limit,
+          unlimited: value.unlimited,
+          remaining: value.remaining as number | null,
+          overLimit: value.overLimit,
+        }] as const;
+      }),
+    );
+    const usageByOrganisation = new Map(usageEntries);
     const { data: contacts, error: contactsError } = organisationIds.length
       ? await admin
           .from("organisation_contacts")
@@ -83,6 +114,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ organisations: organisations.map((organisation) => ({
       ...organisation,
       contacts: contactsByOrganisation.get(organisation.id) ?? [],
+      usage: usageByOrganisation.get(organisation.id) ?? null,
     })) }, {
       headers: { "Cache-Control": "no-store" },
     });

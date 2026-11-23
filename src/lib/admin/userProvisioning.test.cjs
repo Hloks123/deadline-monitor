@@ -41,6 +41,7 @@ const {
   isValidActiveUserLimit,
   calculateWorkspaceUsage,
   countActiveOperationalUsers,
+  formatWorkspaceUsage,
 } = require("../workspaceCapacity.ts");
 
 test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
@@ -84,6 +85,26 @@ test("Workspace usage counts active operational users and detects capacity state
     remaining: 0,
     overLimit: true,
   });
+});
+
+test("Workspace usage presentation covers finite, Unlimited, full, and over-limit states", () => {
+  assert.equal(
+    formatWorkspaceUsage(calculateWorkspaceUsage(8, 10)),
+    "8 of 10 used",
+  );
+  assert.equal(
+    formatWorkspaceUsage(calculateWorkspaceUsage(10, 10)),
+    "10 of 10 used",
+  );
+  assert.equal(
+    formatWorkspaceUsage(calculateWorkspaceUsage(8, null)),
+    "8 users · Unlimited",
+  );
+  assert.equal(
+    formatWorkspaceUsage(calculateWorkspaceUsage(12, 10)),
+    "12 of 10 used · Over limit by 2",
+  );
+  assert.equal(formatWorkspaceUsage(null), "Usage unavailable");
 });
 
 test("operational membership counting distinguishes active users and duplicate roles", () => {

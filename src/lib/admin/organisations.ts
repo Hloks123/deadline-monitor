@@ -1,4 +1,5 @@
 import type { Client, ClientStatus, ServicePackage } from "@/lib/clientStore";
+import type { WorkspaceUsage } from "@/lib/workspaceCapacity";
 
 export type ManagedOrganisation = {
   id: string;
@@ -9,6 +10,7 @@ export type ManagedOrganisation = {
   timezone: string;
   reminder_preferences: unknown;
   active_user_limit: number | null;
+  usage?: WorkspaceUsage | null;
   contacts?: ManagedOrganisationContact[];
 };
 

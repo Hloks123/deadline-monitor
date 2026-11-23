@@ -12,6 +12,7 @@ import {
   ManagedOrganisation,
   mergeManagedOrganisations,
 } from "@/lib/admin/organisations";
+import { formatWorkspaceUsage } from "@/lib/workspaceCapacity";
 
 function nextAction(records: MonitoredRecord[]) {
   const pending = records
@@ -29,6 +30,9 @@ export default function ClientsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | ClientStatus>("All");
   const [directoryError, setDirectoryError] = useState("");
+  const [organisationUsage, setOrganisationUsage] = useState<
+    Record<string, ManagedOrganisation["usage"]>
+  >({});
 
   function load() {
     setRecords(Object.values(getRecords()));
@@ -47,6 +51,14 @@ export default function ClientsPage() {
         return;
       }
       setDirectoryError("");
+      setOrganisationUsage(
+        Object.fromEntries(
+          (result.organisations ?? []).map((organisation) => [
+            organisation.id,
+            organisation.usage ?? null,
+          ]),
+        ),
+      );
       setClients(mergeManagedOrganisations([], result.organisations ?? []));
     } catch {
       setDirectoryError("Client organisations could not be loaded. Check your connection and try again.");
@@ -111,7 +123,7 @@ export default function ClientsPage() {
                   ? `/clients/new?organisationId=${client.canonicalOrganisationId}`
                   : `/clients/${client.id}`;
                 return <tr key={client.id}>
-                <td className="p-4 font-semibold text-slate-900">{client.company}</td><td className="p-4"><p>{primary?.name || "No authorised contact"}</p><p className="text-sm text-slate-500">{primary?.email || "—"}{primary?.phone ? ` · ${primary.phone}` : ""}</p></td><td className="p-4">{client.servicePackage}</td><td className="p-4">{client.status}</td><td className="p-4">{recordCount}</td><td className="p-4">{taskCount}</td><td className="p-4">{action || "No pending action"}</td><td className="p-4"><div className="flex gap-3"><Link className="font-semibold text-teal-700" href={viewHref}>{canonicalOnly ? "Manage" : "View"}</Link>{client.canonicalOrganisationId && !canonicalOnly && <Link className="font-semibold text-teal-700" href={`/clients/new?organisationId=${client.canonicalOrganisationId}&legacy=true`}>Edit</Link>}</div></td>
+                <td className="p-4 font-semibold text-slate-900">{client.company}</td><td className="p-4"><p>{primary?.name || "No authorised contact"}</p><p className="text-sm text-slate-500">{primary?.email || "—"}{primary?.phone ? ` · ${primary.phone}` : ""}</p></td><td className="p-4">{client.servicePackage}</td><td className="p-4">{client.status}</td><td className="p-4">{recordCount}</td><td className="p-4">{taskCount}</td><td className="p-4">{action || "No pending action"}</td><td className="p-4"><div className="space-y-2"><p className="text-sm font-semibold text-slate-700">{formatWorkspaceUsage(organisationUsage[client.id])}</p><div className="flex gap-3"><Link className="font-semibold text-teal-700" href={viewHref}>{canonicalOnly ? "Manage" : "View"}</Link>{client.canonicalOrganisationId && !canonicalOnly && <Link className="font-semibold text-teal-700" href={`/clients/new?organisationId=${client.canonicalOrganisationId}&legacy=true`}>Edit</Link>}</div></div></td>
               </tr>;
               })}
               </tbody>
@@ -122,7 +134,7 @@ export default function ClientsPage() {
             const viewHref = canonicalOnly
               ? `/clients/new?organisationId=${client.canonicalOrganisationId}`
               : `/clients/${client.id}`;
-            return <article key={client.id} className="space-y-3 p-5"><div><h2 className="font-bold text-slate-900">{client.company}</h2><p className="mt-1 text-sm text-slate-600">{primary?.name || "No authorised contact"} · {primary?.email || "No email"}{primary?.phone ? ` · ${primary.phone}` : ""}</p></div><div className="flex flex-wrap gap-2 text-sm"><span className="rounded-full bg-slate-100 px-3 py-1">{client.servicePackage}</span><span className="rounded-full bg-slate-100 px-3 py-1">{client.status}</span><span className="rounded-full bg-slate-100 px-3 py-1">{recordCount} records</span><span className="rounded-full bg-slate-100 px-3 py-1">{taskCount} tasks</span></div><p className="text-sm text-slate-600">Next action: {action || "No pending action"}</p><div className="flex gap-3"><Link className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-slate-950 font-semibold text-white" href={viewHref}>{canonicalOnly ? "Manage Organisation" : "View Client"}</Link>{client.canonicalOrganisationId && !canonicalOnly && <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-teal-700 font-semibold text-teal-800" href={`/clients/new?organisationId=${client.canonicalOrganisationId}&legacy=true`}>Edit Organisation</Link>}</div></article>;
+            return <article key={client.id} className="space-y-3 p-5"><div><h2 className="font-bold text-slate-900">{client.company}</h2><p className="mt-1 text-sm text-slate-600">{primary?.name || "No authorised contact"} · {primary?.email || "No email"}{primary?.phone ? ` · ${primary.phone}` : ""}</p></div><div className="flex flex-wrap gap-2 text-sm"><span className="rounded-full bg-slate-100 px-3 py-1">{client.servicePackage}</span><span className="rounded-full bg-slate-100 px-3 py-1">{client.status}</span><span className="rounded-full bg-slate-100 px-3 py-1">{recordCount} records</span><span className="rounded-full bg-slate-100 px-3 py-1">{taskCount} tasks</span></div><p className="text-sm font-semibold text-slate-700">{formatWorkspaceUsage(organisationUsage[client.id])}</p><p className="text-sm text-slate-600">Next action: {action || "No pending action"}</p><div className="flex gap-3"><Link className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-slate-950 font-semibold text-white" href={viewHref}>{canonicalOnly ? "Manage Organisation" : "View Client"}</Link>{client.canonicalOrganisationId && !canonicalOnly && <Link className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-teal-700 font-semibold text-teal-800" href={`/clients/new?organisationId=${client.canonicalOrganisationId}&legacy=true`}>Edit Organisation</Link>}</div></article>;
           })}</div>
           {filtered.length === 0 && <p className="p-10 text-center text-slate-500">{clients.length ? "No clients match your filters." : "No clients yet."}</p>}
         </section>

@@ -71,6 +71,18 @@ export function calculateWorkspaceUsage(
   };
 }
 
+export function formatWorkspaceUsage(usage: WorkspaceUsage | null | undefined): string {
+  if (!usage) return "Usage unavailable";
+  if (usage.unlimited) {
+    return `${usage.activeUsers} users · Unlimited`;
+  }
+  if (usage.overLimit) {
+    const excess = usage.activeUsers - (usage.limit ?? usage.activeUsers);
+    return `${usage.activeUsers} of ${usage.limit} used · Over limit by ${excess}`;
+  }
+  return `${usage.activeUsers} of ${usage.limit} used`;
+}
+
 export async function getWorkspaceUsage(
   supabase: SupabaseClient,
   organisationId: string,
