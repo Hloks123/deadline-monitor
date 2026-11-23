@@ -551,6 +551,30 @@ test("Workspace removal frees capacity and reactivation reuses capacity safely",
   assert.equal(reactivationAudit.newValue.active, true);
 });
 
+test("Phase 2 cleanup keeps target role choices and profile editing safe", () => {
+  assert.equal(getWorkspaceRoleLabel("client_administrator"), "Workspace Manager");
+  assert.equal(getWorkspaceRoleLabel("client_user"), "Workspace Member");
+  assert.equal(getWorkspaceRoleLabel("assistant_consultant"), "Assistant Consultant");
+  assert.equal(validateInvitationOrganisationSelection("account_only", []), undefined);
+  assert.ok(validateInvitationOrganisationSelection("account_only", ["org-a"]));
+  assert.equal(validateInvitationOrganisationSelection("administrator", []), undefined);
+  assert.ok(validateInvitationOrganisationSelection("administrator", ["org-a"]));
+
+  const profileEdit = buildAuditPayload({
+    action: "user.profile_edited",
+    actorId: "administrator-1",
+    affectedUserId: "user-1",
+    previousValue: { display_name: "Old Name" },
+    newValue: { display_name: "Corrected Name" },
+  });
+  assert.equal(profileEdit.previousValue.display_name, "Old Name");
+  assert.equal(profileEdit.newValue.display_name, "Corrected Name");
+
+  assert.equal(containsAuditSecret({ display_name: "Name" }), false);
+  assert.equal(containsAuditSecret({ password: "hidden" }), true);
+  assert.equal(containsAuditSecret({ token: "hidden" }), true);
+});
+
 const primaryContact = {
   name: "Primary Contact",
   email: "contact@example.invalid",

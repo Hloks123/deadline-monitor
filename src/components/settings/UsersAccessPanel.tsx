@@ -28,7 +28,6 @@ type OrganisationOption = {
 type UserRole =
   | "administrator"
   | "account_only"
-  | "assistant_consultant"
   | "client_administrator"
   | "client_user";
 
@@ -57,7 +56,6 @@ export default function UsersAccessPanel() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [canAssignAdministrator, setCanAssignAdministrator] = useState(false);
-  const [canManageAssistantAssignments, setCanManageAssistantAssignments] = useState(false);
   const [actorId, setActorId] = useState("");
   const [organisationsLoaded, setOrganisationsLoaded] = useState(false);
   const [organisationsError, setOrganisationsError] = useState("");
@@ -65,6 +63,8 @@ export default function UsersAccessPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [editingUserId, setEditingUserId] = useState("");
+  const [editingName, setEditingName] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -92,10 +92,8 @@ export default function UsersAccessPanel() {
           platformRoles.includes("main_consultant") ||
             platformRoles.includes("administrator"),
         );
-        setCanManageAssistantAssignments(platformRoles.includes("main_consultant"));
       } else {
         setCanAssignAdministrator(false);
-        setCanManageAssistantAssignments(false);
       }
 
       if (organisationsResponse.ok) {
@@ -141,11 +139,6 @@ export default function UsersAccessPanel() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (role === "assistant_consultant" && selectedOrganisations.length === 0) {
-      setError("Select at least one organisation for this Assistant Consultant.");
-      setNotice("");
-      return;
-    }
     if (
       (role === "client_administrator" || role === "client_user") &&
       selectedOrganisations.length !== 1
@@ -224,6 +217,20 @@ export default function UsersAccessPanel() {
     }
   }
 
+  async function saveProfileEdit(user: ManagedUser) {
+    if (!editingName.trim()) {
+      setError("Enter a valid display name.");
+      setNotice("");
+      return;
+    }
+    await changeAccess(
+      user.id,
+      { type: "profile_edit", displayName: editingName.trim() },
+      "User profile updated.",
+    );
+    setEditingUserId("");
+  }
+
   async function requestPasswordReset(user: ManagedUser) {
     setBusy(true);
     setError("");
@@ -245,16 +252,6 @@ export default function UsersAccessPanel() {
     } finally {
       setBusy(false);
     }
-  }
-
-  function toggleOrganisation(id: string) {
-    setSelectedOrganisations((current) =>
-      current.includes(id)
-        ? current.filter((value) => value !== id)
-        : role === "assistant_consultant"
-          ? [...current, id]
-          : [id],
-    );
   }
 
   return (
@@ -284,53 +281,11 @@ export default function UsersAccessPanel() {
           Role
           <select value={role} onChange={(event) => { setRole(event.target.value as UserRole); setSelectedOrganisations([]); setError(""); }} className={`${inputClass} mt-2`}>
             {canAssignAdministrator && <option value="administrator">Administrator</option>}
-            {canManageAssistantAssignments && <option value="assistant_consultant">Assistant Consultant</option>}
             <option value="account_only">Account only</option>
             <option value="client_administrator">Workspace Manager</option>
             <option value="client_user">Workspace Member</option>
           </select>
         </label>
-        {role === "assistant_consultant" && canManageAssistantAssignments && (
-          <fieldset className="space-y-3 sm:col-span-2">
-            <legend className="text-sm font-semibold text-slate-700">
-              Assigned organisations
-            </legend>
-            <div className="flex flex-wrap gap-3 text-sm">
-              <button
-                type="button"
-                disabled={!organisations.length || busy}
-                onClick={() => setSelectedOrganisations(organisations.map((organisation) => organisation.id))}
-                className="cursor-pointer font-semibold text-teal-800 underline disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Select all
-              </button>
-              <button
-                type="button"
-                disabled={!selectedOrganisations.length || busy}
-                onClick={() => setSelectedOrganisations([])}
-                className="cursor-pointer font-semibold text-teal-800 underline disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Clear all
-              </button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {organisations.map((organisation) => (
-                <label key={organisation.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3">
-                  <input
-                    type="checkbox"
-                    name="assigned-organisations"
-                    checked={selectedOrganisations.includes(organisation.id)}
-                    onChange={() => toggleOrganisation(organisation.id)}
-                  />
-                  <span>{organisation.name}</span>
-                </label>
-              ))}
-            </div>
-            {organisationsLoaded && organisations.length === 0 && !organisationsError && (
-              <p className="text-sm text-slate-600">No active client organisations are available to assign.</p>
-            )}
-          </fieldset>
-        )}
         {(role === "client_administrator" || role === "client_user") && (
           <label className="text-sm font-semibold text-slate-700 sm:col-span-2">
             Organisation
@@ -376,9 +331,7 @@ export default function UsersAccessPanel() {
             organisationId: "",
             role: hasClientMembership
               ? user.memberships.find((item) => item.role === "client_administrator" || item.role === "client_user")?.role as UserRole
-              : canManageAssistantAssignments
-                ? "assistant_consultant"
-                : "client_user",
+              : "client_user",
           };
           const assistantAssignments = user.memberships.filter(
             (item) => item.role === "assistant_consultant" && item.active,
@@ -407,6 +360,21 @@ export default function UsersAccessPanel() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {user.id !== actorId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditingUserId(editingUserId === user.id ? "" : user.id);
+                        setEditingName(user.name);
+                        setError("");
+                        setNotice("");
+                      }}
+                      className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                    >
+                      {editingUserId === user.id ? "Cancel edit" : "Edit user"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy || user.id === actorId || mainConsultant}
@@ -420,6 +388,38 @@ export default function UsersAccessPanel() {
                   </button>
                 </div>
               </div>
+
+              {editingUserId === user.id && (
+                <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-[1fr_auto]">
+                  <label className="text-sm font-semibold text-slate-700">
+                    Display name
+                    <input
+                      maxLength={120}
+                      value={editingName}
+                      onChange={(event) => setEditingName(event.target.value)}
+                      className={`${inputClass} mt-2`}
+                    />
+                  </label>
+                  <div className="flex gap-2 self-end">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void saveProfileEdit(user)}
+                      className="min-h-11 rounded-lg bg-teal-700 px-4 font-semibold text-white disabled:opacity-60"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setEditingUserId("")}
+                      className="min-h-11 rounded-lg border border-slate-300 px-4 font-semibold text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {user.platformRoles.filter((item) => item.role === "administrator").map((item) => (
                 <div key={item.role} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
@@ -439,9 +439,9 @@ export default function UsersAccessPanel() {
                   </span>
                   <button
                     type="button"
-                    disabled={busy || mainConsultant || (membership.role === "assistant_consultant" && !canManageAssistantAssignments)}
+                    disabled={busy || mainConsultant}
                     onClick={() => void changeAccess(user.id, { type: "membership", organisationId: membership.organisationId, role: membership.role, active: !membership.active }, "Organisation membership updated.")}
-                    className={`font-semibold text-teal-800 ${busy || mainConsultant || (membership.role === "assistant_consultant" && !canManageAssistantAssignments) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                    className={`font-semibold text-teal-800 ${busy || mainConsultant ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
                   >
                     {membership.active ? "Revoke assignment" : "Restore assignment"}
                   </button>
@@ -450,7 +450,7 @@ export default function UsersAccessPanel() {
 
               {!mainConsultant &&
                 !hasClientMembership &&
-                (canManageAssistantAssignments || !hasAssistantMembership) && (
+                !hasAssistantMembership && (
                 <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-[1fr_1fr_auto]">
                   <label className="text-sm font-medium text-slate-700">
                     Add organisation
@@ -478,21 +478,20 @@ export default function UsersAccessPanel() {
                       }))}
                       className={`${inputClass} mt-2`}
                     >
-                      {canManageAssistantAssignments && <option value="assistant_consultant">Assistant Consultant</option>}
                       {!hasAssistantMembership && <option value="client_administrator">Workspace Manager</option>}
                       {!hasAssistantMembership && <option value="client_user">Workspace Member</option>}
                     </select>
                   </label>
                   <button
                     type="button"
-                    disabled={busy || !draft.organisationId || existingAssignment || (draft.role === "assistant_consultant" && !canManageAssistantAssignments)}
+                    disabled={busy || !draft.organisationId || existingAssignment}
                     onClick={() => void changeAccess(user.id, {
                       type: "membership",
                       organisationId: draft.organisationId,
                       role: draft.role,
                       active: true,
                     }, "Organisation access assigned.")}
-                    className={`min-h-11 self-end rounded-xl border border-teal-700 px-4 font-semibold text-teal-800 ${busy || !draft.organisationId || existingAssignment || (draft.role === "assistant_consultant" && !canManageAssistantAssignments) ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                    className={`min-h-11 self-end rounded-xl border border-teal-700 px-4 font-semibold text-teal-800 ${busy || !draft.organisationId || existingAssignment ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
                   >
                     Assign access
                   </button>

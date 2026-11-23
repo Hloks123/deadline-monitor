@@ -16,6 +16,7 @@ export type AdminAuditAction =
 export type WorkspaceAdminAuditAction =
   | "workspace.created"
   | "user.invited"
+  | "user.profile_edited"
   | "workspace.active_user_limit.created"
   | "workspace.active_user_limit.changed"
   | "workspace.membership.added"

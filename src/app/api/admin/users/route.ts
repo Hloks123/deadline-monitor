@@ -24,7 +24,6 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const userRoles = new Set([
   "account_only",
   "administrator",
-  "assistant_consultant",
   "client_administrator",
   "client_user",
 ]);
@@ -345,12 +344,6 @@ export async function POST(request: Request) {
   }
 
   const uniqueOrganisationIds = [...new Set(organisationIds as string[])];
-  if (role === "assistant_consultant" && !isMain) {
-    return NextResponse.json(
-      { error: "Only an Administrator can invite Assistant Consultants." },
-      { status: 403 },
-    );
-  }
   const selectionError = validateInvitationOrganisationSelection(
     role as InvitationOrganisationRole,
     uniqueOrganisationIds,

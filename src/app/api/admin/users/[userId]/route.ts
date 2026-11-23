@@ -73,7 +73,43 @@ export async function PATCH(
     | "user.membership_changed"
     | "user.platform_role_changed";
 
-  if (input.type === "profile" && typeof input.active === "boolean") {
+  if (
+    input.type === "profile_edit" &&
+    typeof input.displayName === "string"
+  ) {
+    const displayName = input.displayName.trim();
+    if (!displayName || displayName.length > 120) {
+      return invalidRequest("Enter a valid display name.");
+    }
+    const { data: existingProfile, error: existingError } = await admin
+      .from("profiles")
+      .select("id, display_name")
+      .eq("id", userId)
+      .maybeSingle();
+    if (existingError) return safeBackendFailure();
+    if (!existingProfile) {
+      return NextResponse.json(
+        { error: "The user could not be found." },
+        { status: 404 },
+      );
+    }
+    if (existingProfile.display_name !== displayName) {
+      const { error: updateError } = await admin
+        .from("profiles")
+        .update({ display_name: displayName })
+        .eq("id", userId);
+      if (updateError) return safeBackendFailure();
+      const auditResult = await recordWorkspaceAdminAudit(auth.supabase, {
+        action: "user.profile_edited",
+        actorId: auth.access.userId,
+        affectedUserId: userId,
+        previousValue: { display_name: existingProfile.display_name },
+        newValue: { display_name: displayName },
+      });
+      if (!auditResult.ok) return safeBackendFailure();
+    }
+    auditAction = "user.profile_status_changed";
+  } else if (input.type === "profile" && typeof input.active === "boolean") {
     const { data: existingProfile } = await admin
       .from("profiles")
       .select("active")
