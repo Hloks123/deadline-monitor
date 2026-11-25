@@ -12,6 +12,76 @@ const recognisedMembershipRoles = [
 ];
 const operationalRoles = ["client_administrator", "client_user"];
 
+type WorkspaceSummary = {
+  activeUsers: number | null;
+  monitoredRecords: number | null;
+};
+
+function readActiveUserCount(value: unknown): number | null {
+  if (!value || typeof value !== "object" || !("activeUsers" in value)) {
+    return null;
+  }
+  const activeUsers = value.activeUsers;
+  return typeof activeUsers === "number" &&
+    Number.isSafeInteger(activeUsers) &&
+    activeUsers >= 0
+    ? activeUsers
+    : null;
+}
+
+async function getWorkspaceSummary(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organisationId: string,
+): Promise<WorkspaceSummary> {
+  const activeUsersPromise = (async () => {
+    try {
+      const { data, error } = await supabase.rpc("get_workspace_usage", {
+        target_organisation_id: organisationId,
+      });
+      if (error) {
+        console.error("[api/workspaces] Active-user count unavailable.");
+        return null;
+      }
+      const activeUsers = readActiveUserCount(data);
+      if (activeUsers === null) {
+        console.error("[api/workspaces] Active-user count unavailable.");
+      }
+      return activeUsers;
+    } catch {
+      console.error("[api/workspaces] Active-user count unavailable.");
+      return null;
+    }
+  })();
+
+  const monitoredRecordsPromise = (async () => {
+    try {
+      const { count, error } = await supabase
+        .from("organisation_client_records")
+        .select("record_id", { count: "exact", head: true })
+        .eq("organisation_id", organisationId);
+      if (
+        error ||
+        typeof count !== "number" ||
+        !Number.isSafeInteger(count) ||
+        count < 0
+      ) {
+        console.error("[api/workspaces] Monitored-record count unavailable.");
+        return null;
+      }
+      return count;
+    } catch {
+      console.error("[api/workspaces] Monitored-record count unavailable.");
+      return null;
+    }
+  })();
+
+  const [activeUsers, monitoredRecords] = await Promise.all([
+    activeUsersPromise,
+    monitoredRecordsPromise,
+  ]);
+  return { activeUsers, monitoredRecords };
+}
+
 export async function GET() {
   const supabase = await createClient();
   const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -53,7 +123,7 @@ export async function GET() {
   const { data: organisations, error: organisationsError } = organisationIds.length
     ? await supabase
         .from("organisations")
-        .select("id, name, status")
+        .select("id, name, status, workspace_type")
         .in("id", organisationIds)
         .eq("status", "active")
     : { data: [], error: null };
@@ -80,9 +150,15 @@ export async function GET() {
     organisations: organisations ?? [],
     platformAuthority,
   });
+  const workspacesWithSummary = await Promise.all(
+    workspaces.map(async (workspace) => ({
+      ...workspace,
+      summary: await getWorkspaceSummary(supabase, workspace.id),
+    })),
+  );
 
   return NextResponse.json(
-    { workspaces },
+    { workspaces: workspacesWithSummary },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

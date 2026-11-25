@@ -37,7 +37,14 @@ const {
 } = require("./clientWorkspaceConstants.ts");
 const { addResponsiblePerson, getClientWorkspaceState, saveWorkTracker } = require("./clientWorkspaceStore.ts");
 const { addAuditEvent, getAuditEvents } = require("./recordStore.ts");
-const { buildOperationalWorkspaces } = require("./operationalWorkspaces.ts");
+const {
+  buildOperationalWorkspaces,
+  searchOperationalWorkspaces,
+} = require("./operationalWorkspaces.ts");
+const {
+  getWorkspaceTypeLabel,
+  isWorkspaceType,
+} = require("./workspaceTypes.ts");
 
 const organisations = [
   {
@@ -221,10 +228,10 @@ test("Workspace Members and Managers see only their active operational Workspace
       { user_id: "user-b", organisation_id: "org-d", role: "client_user", active: true },
     ],
     organisations: [
-      { id: "org-a", name: "Compimento Incorporated", status: "active" },
-      { id: "org-b", name: "Workspace Beta", status: "active" },
-      { id: "org-c", name: "Inactive Assignment", status: "active" },
-      { id: "org-d", name: "Unrelated Workspace", status: "active" },
+      { id: "org-a", name: "Compimento Incorporated", status: "active", workspace_type: "company" },
+      { id: "org-b", name: "Workspace Beta", status: "active", workspace_type: "department" },
+      { id: "org-c", name: "Inactive Assignment", status: "active", workspace_type: "project" },
+      { id: "org-d", name: "Unrelated Workspace", status: "active", workspace_type: "fleet" },
     ],
     platformAuthority: null,
   });
@@ -252,8 +259,8 @@ test("only one active member Workspace without platform authority can use the ex
       { user_id: "user-a", organisation_id: "org-b", role: "assistant_consultant", active: false },
     ],
     organisations: [
-      { id: "org-a", name: "Compimento Incorporated", status: "active" },
-      { id: "org-b", name: "Demo Construction", status: "active" },
+      { id: "org-a", name: "Compimento Incorporated", status: "active", workspace_type: "company" },
+      { id: "org-b", name: "Demo Construction", status: "active", workspace_type: "company" },
     ],
     platformAuthority: false,
   });
@@ -271,7 +278,12 @@ test("Assistant Consultant, inactive profiles, and platform authority do not gra
     role: "client_administrator",
     active: true,
   };
-  const organisation = { id: "org-a", name: "Workspace Alpha", status: "active" };
+  const organisation = {
+    id: "org-a",
+    name: "Workspace Alpha",
+    status: "active",
+    workspace_type: "company",
+  };
 
   assert.deepEqual(
     buildOperationalWorkspaces({
@@ -314,7 +326,12 @@ test("account-only users and inactive historical memberships get an empty Worksp
       userId: "user-a",
       profileActive: true,
       memberships: [],
-      organisations: [{ id: "org-a", name: "Unrelated Workspace", status: "active" }],
+      organisations: [{
+        id: "org-a",
+        name: "Unrelated Workspace",
+        status: "active",
+        workspace_type: "company",
+      }],
       platformAuthority: true,
     }),
     [],
@@ -328,8 +345,8 @@ test("account-only users and inactive historical memberships get an empty Worksp
         { user_id: "user-a", organisation_id: "org-b", role: "assistant_consultant", active: false },
       ],
       organisations: [
-        { id: "org-a", name: "Inactive Membership", status: "active" },
-        { id: "org-b", name: "Demo Construction", status: "active" },
+        { id: "org-a", name: "Inactive Membership", status: "active", workspace_type: "company" },
+        { id: "org-b", name: "Demo Construction", status: "active", workspace_type: "company" },
       ],
       platformAuthority: false,
     }),
@@ -341,6 +358,11 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
   const routePath = path.resolve(__dirname, "../app/api/workspaces/route.ts");
   const originalLoad = Module._load;
   const userId = "user-a";
+  const countQueries = [];
+  const usageOrganisationIds = [];
+  let failUsage = false;
+  let failRecords = false;
+  let currentPlatformRoles = [];
   const rows = {
     profiles: [{ id: userId, active: true }],
     organisation_memberships: [
@@ -349,9 +371,14 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
       { user_id: userId, organisation_id: "org-c", role: "client_user", active: false },
     ],
     organisations: [
-      { id: "org-a", name: "Compimento Incorporated", status: "active" },
-      { id: "org-b", name: "Unrelated Workspace", status: "active" },
-      { id: "org-c", name: "Inactive Assignment", status: "active" },
+      { id: "org-a", name: "Compimento Incorporated", status: "active", workspace_type: "company" },
+      { id: "org-b", name: "Unrelated Workspace", status: "active", workspace_type: "company" },
+      { id: "org-c", name: "Inactive Assignment", status: "active", workspace_type: "company" },
+    ],
+    organisation_client_records: [
+      { organisation_id: "org-a", record_id: "record-1" },
+      { organisation_id: "org-a", record_id: "record-2" },
+      { organisation_id: "org-b", record_id: "foreign-record" },
     ],
   };
   const supabase = {
@@ -362,8 +389,10 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
     },
     from(table) {
       const filters = {};
+      let selectOptions;
       const query = {
-        select() {
+        select(_columns, options) {
+          selectOptions = options;
           return query;
         },
         eq(column, value) {
@@ -387,13 +416,40 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
           return Promise.resolve({ data: query.filteredRows()[0] || null, error: null });
         },
         then(resolve, reject) {
+          if (table === "organisation_client_records") {
+            countQueries.push({
+              organisationId: filters.organisation_id,
+              options: selectOptions,
+            });
+            if (failRecords) {
+              return Promise.resolve({
+                data: null,
+                count: null,
+                error: { message: "private database error" },
+              }).then(resolve, reject);
+            }
+            return Promise.resolve({
+              data: null,
+              count: query.filteredRows().length,
+              error: null,
+            }).then(resolve, reject);
+          }
           return Promise.resolve({ data: query.filteredRows(), error: null }).then(resolve, reject);
         },
       };
       return query;
     },
-    async rpc() {
-      return { data: [], error: null };
+    async rpc(functionName, args) {
+      if (functionName === "get_current_platform_roles") {
+        return { data: currentPlatformRoles, error: null };
+      }
+      if (functionName === "get_workspace_usage") {
+        usageOrganisationIds.push(args.target_organisation_id);
+        return failUsage
+          ? { data: null, error: { message: "private database error" } }
+          : { data: { activeUsers: 4 }, error: null };
+      }
+      return { data: null, error: { message: "unexpected RPC" } };
     },
   };
 
@@ -417,11 +473,226 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
 
     assert.equal(response.status, 200);
     assert.deepEqual(
-      body.workspaces.map(({ id, name }) => ({ id, name })),
-      [{ id: "org-a", name: "Compimento Incorporated" }],
+      body.workspaces.map(({
+        id,
+        name,
+        workspaceType,
+        workspaceTypeLabel,
+        roleLabel,
+        statusLabel,
+        canOpen,
+        summary,
+      }) => ({
+        id,
+        name,
+        workspaceType,
+        workspaceTypeLabel,
+        roleLabel,
+        statusLabel,
+        canOpen,
+        summary,
+      })),
+      [{
+        id: "org-a",
+        name: "Compimento Incorporated",
+        workspaceType: "company",
+        workspaceTypeLabel: "Company",
+        roleLabel: "Workspace Member",
+        statusLabel: "Active",
+        canOpen: true,
+        summary: { activeUsers: 4, monitoredRecords: 2 },
+      }],
     );
+    assert.deepEqual(usageOrganisationIds, ["org-a"]);
+    assert.deepEqual(countQueries, [{
+      organisationId: "org-a",
+      options: { count: "exact", head: true },
+    }]);
+    assert.deepEqual(Object.keys(body.workspaces[0]).sort(), [
+      "canOpen",
+      "id",
+      "name",
+      "roleLabel",
+      "statusLabel",
+      "summary",
+      "workspaceType",
+      "workspaceTypeLabel",
+    ]);
+    assert.deepEqual(Object.keys(body.workspaces[0].summary).sort(), [
+      "activeUsers",
+      "monitoredRecords",
+    ]);
+    assert.deepEqual(
+      searchOperationalWorkspaces(body.workspaces, "Unrelated Workspace"),
+      { workspaces: [], emptyState: "no-search-results" },
+    );
+
+    failUsage = true;
+    failRecords = true;
+    const failedCountsResponse = await GET(
+      new Request("http://localhost/api/workspaces"),
+    );
+    const failedCountsBody = await failedCountsResponse.json();
+    assert.equal(failedCountsResponse.status, 200);
+    assert.deepEqual(failedCountsBody.workspaces[0].summary, {
+      activeUsers: null,
+      monitoredRecords: null,
+    });
+
+    const countQueryTotal = countQueries.length;
+    const usageQueryTotal = usageOrganisationIds.length;
+    rows.organisation_memberships[0].active = false;
+    currentPlatformRoles = ["administrator"];
+    failUsage = false;
+    failRecords = false;
+    const inactiveMembershipResponse = await GET(
+      new Request("http://localhost/api/workspaces"),
+    );
+    const inactiveMembershipBody = await inactiveMembershipResponse.json();
+    assert.equal(inactiveMembershipResponse.status, 200);
+    assert.deepEqual(inactiveMembershipBody.workspaces, []);
+    assert.equal(countQueries.length, countQueryTotal);
+    assert.equal(usageOrganisationIds.length, usageQueryTotal);
+
+    rows.organisation_memberships[0].active = true;
+    rows.profiles[0].active = false;
+    const inactiveProfileResponse = await GET(
+      new Request("http://localhost/api/workspaces"),
+    );
+    assert.equal(inactiveProfileResponse.status, 403);
+    assert.equal(countQueries.length, countQueryTotal);
+    assert.equal(usageOrganisationIds.length, usageQueryTotal);
   } finally {
     Module._load = originalLoad;
     delete require.cache[routePath];
   }
+});
+
+test("all approved Workspace types map to their display labels", () => {
+  const expected = {
+    company: "Company",
+    department: "Department",
+    project: "Project",
+    property: "Property",
+    fleet: "Fleet",
+    personal: "Personal",
+    other: "Other",
+  };
+
+  for (const [value, label] of Object.entries(expected)) {
+    assert.equal(isWorkspaceType(value), true);
+    assert.equal(getWorkspaceTypeLabel(value), label);
+  }
+});
+
+test("existing organisations backfilled as Company expose the Company type", () => {
+  const migration = fs.readFileSync(
+    path.resolve(
+      __dirname,
+      "../../supabase/migrations/20261124211200_workspace_type.sql",
+    ),
+    "utf8",
+  );
+  assert.match(migration, /UPDATE public\.organisations\s+SET workspace_type = 'company'/i);
+  assert.match(migration, /ALTER COLUMN workspace_type SET DEFAULT 'company'/i);
+  const allowedTypes = migration.match(
+    /CHECK\s*\(\s*workspace_type IN\s*\(([\s\S]*?)\)\s*\)/i,
+  );
+  assert.ok(allowedTypes);
+  assert.deepEqual(
+    [...allowedTypes[1].matchAll(/'([a-z]+)'/g)].map(([, value]) => value),
+    ["company", "department", "project", "property", "fleet", "personal", "other"],
+  );
+
+  const workspaces = buildOperationalWorkspaces({
+    userId: "user-a",
+    profileActive: true,
+    memberships: [
+      { user_id: "user-a", organisation_id: "org-a", role: "client_user", active: true },
+    ],
+    organisations: [{
+      id: "org-a",
+      name: "Legacy Company",
+      status: "active",
+      workspace_type: "company",
+    }],
+    platformAuthority: false,
+  });
+
+  assert.equal(workspaces[0].workspaceType, "company");
+  assert.equal(workspaces[0].workspaceTypeLabel, "Company");
+});
+
+test("unsupported Workspace type values are rejected by the list builder", () => {
+  assert.equal(isWorkspaceType("client"), false);
+  assert.equal(getWorkspaceTypeLabel("client"), null);
+
+  const workspaces = buildOperationalWorkspaces({
+    userId: "user-a",
+    profileActive: true,
+    memberships: [
+      { user_id: "user-a", organisation_id: "org-a", role: "client_user", active: true },
+    ],
+    organisations: [{
+      id: "org-a",
+      name: "Unsupported Type",
+      status: "active",
+      workspace_type: "client",
+    }],
+    platformAuthority: false,
+  });
+  assert.deepEqual(workspaces, []);
+});
+
+test("Workspace search matches trimmed, case-insensitive partial names and type labels", () => {
+  const workspaces = [
+    { id: "company", name: "Compimento Incorporated", workspaceTypeLabel: "Company" },
+    { id: "project", name: "North Site", workspaceTypeLabel: "Project" },
+    { id: "department", name: "Finance", workspaceTypeLabel: "Department" },
+  ];
+
+  assert.deepEqual(
+    searchOperationalWorkspaces(workspaces, "  COMPIM  ").workspaces.map(({ id }) => id),
+    ["company"],
+  );
+  assert.deepEqual(
+    searchOperationalWorkspaces(workspaces, "ject").workspaces.map(({ id }) => id),
+    ["project"],
+  );
+  assert.deepEqual(
+    searchOperationalWorkspaces(workspaces, "  DEPART ").workspaces.map(({ id }) => id),
+    ["department"],
+  );
+
+  const clearedSearch = searchOperationalWorkspaces(workspaces, "   ");
+  assert.strictEqual(clearedSearch.workspaces, workspaces);
+  assert.equal(clearedSearch.emptyState, null);
+});
+
+test("Workspace search keeps no-authorised-workspaces and no-search-results distinct", () => {
+  const workspaces = [
+    { id: "company", name: "Compimento Incorporated", workspaceTypeLabel: "Company" },
+  ];
+
+  assert.deepEqual(searchOperationalWorkspaces([], ""), {
+    workspaces: [],
+    emptyState: "no-authorised-workspaces",
+  });
+  assert.deepEqual(searchOperationalWorkspaces(workspaces, "unrelated"), {
+    workspaces: [],
+    emptyState: "no-search-results",
+  });
+  assert.deepEqual(
+    searchOperationalWorkspaces(workspaces, "company").workspaces,
+    workspaces,
+  );
+});
+
+test("Workspace card keeps the existing opening route and renders the mapped type label", () => {
+  const page = fs.readFileSync(
+    path.resolve(__dirname, "../app/workspaces/page.tsx"),
+    "utf8",
+  );
+  assert.match(page, /href="\/client\/dashboard"/);
+  assert.match(page, /\{workspace\.workspaceTypeLabel\}/);
 });

@@ -1,4 +1,10 @@
 import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
+import {
+  getWorkspaceTypeLabel,
+  isWorkspaceType,
+  type WorkspaceType,
+  type WorkspaceTypeLabel,
+} from "@/lib/workspaceTypes";
 
 export type OperationalWorkspaceMembershipRow = {
   user_id: string;
@@ -11,14 +17,22 @@ export type OperationalOrganisationRow = {
   id: string;
   name: string;
   status: string;
+  workspace_type: string;
 };
 
 export type OperationalWorkspace = {
   id: string;
   name: string;
+  workspaceType: WorkspaceType;
+  workspaceTypeLabel: WorkspaceTypeLabel;
   roleLabel: "Workspace Manager" | "Workspace Member";
   statusLabel: "Active";
   canOpen: boolean;
+};
+
+export type OperationalWorkspaceSearchResult<T> = {
+  workspaces: T[];
+  emptyState: "no-authorised-workspaces" | "no-search-results" | null;
 };
 
 const operationalRoles = new Set(["client_administrator", "client_user"]);
@@ -67,17 +81,21 @@ export function buildOperationalWorkspaces(input: {
     }
 
     const organisation = activeOrganisations.get(membership.organisation_id);
-    if (!organisation) continue;
+    if (!organisation || !isWorkspaceType(organisation.workspace_type)) continue;
 
     const roleLabel = getWorkspaceRoleLabel(membership.role);
+    const workspaceTypeLabel = getWorkspaceTypeLabel(organisation.workspace_type);
     if (roleLabel !== "Workspace Manager" && roleLabel !== "Workspace Member") {
       continue;
     }
+    if (!workspaceTypeLabel) continue;
 
     seenOrganisationIds.add(membership.organisation_id);
     workspaces.push({
       id: organisation.id,
       name: organisation.name,
+      workspaceType: organisation.workspace_type,
+      workspaceTypeLabel,
       roleLabel,
       statusLabel: "Active",
       canOpen: openable,
@@ -85,4 +103,30 @@ export function buildOperationalWorkspaces(input: {
   }
 
   return workspaces.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+export function searchOperationalWorkspaces<
+  T extends Pick<OperationalWorkspace, "name" | "workspaceTypeLabel">,
+>(
+  workspaces: T[],
+  searchTerm: string,
+): OperationalWorkspaceSearchResult<T> {
+  const normalisedTerm = searchTerm.trim().toLowerCase();
+  const filteredWorkspaces = normalisedTerm
+    ? workspaces.filter(
+        (workspace) =>
+          workspace.name.toLowerCase().includes(normalisedTerm) ||
+          workspace.workspaceTypeLabel.toLowerCase().includes(normalisedTerm),
+      )
+    : workspaces;
+
+  return {
+    workspaces: filteredWorkspaces,
+    emptyState:
+      workspaces.length === 0
+        ? "no-authorised-workspaces"
+        : filteredWorkspaces.length === 0
+          ? "no-search-results"
+          : null,
+  };
 }
