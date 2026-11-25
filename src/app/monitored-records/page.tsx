@@ -16,7 +16,7 @@ import {
   categoryOptions,
   MonitoredRecord,
 } from "@/lib/recordStore";
-import { loadAccessibleMonitoredRecords } from "@/lib/monitoredRecords/repository";
+import { loadOperationalMonitoredRecords, type OperationalWorkspace } from "@/lib/monitoredRecords/repository";
 
 type StatusFilter =
   | "All"
@@ -259,6 +259,7 @@ function SummaryCard({
 
 function MonitoredRecordsContent() {
   const searchParams = useSearchParams();
+  const workspaceId = searchParams.get("workspace");
   const requestedStatus = searchParams.get("status");
   const requestedWindow = searchParams.get("window");
   const requestedOrganisation = searchParams.get("organisation");
@@ -267,6 +268,7 @@ function MonitoredRecordsContent() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [reloadCount, setReloadCount] = useState(0);
 
   const [search, setSearch] = useState("");
   const [organisation, setOrganisation] =
@@ -303,26 +305,35 @@ function MonitoredRecordsContent() {
         : "all"
     );
 
-  async function loadRecords() {
-    setLoadError("");
-    try {
-      const saved = await loadAccessibleMonitoredRecords();
-      setRecords(saved);
-    } catch (cause: unknown) {
-      setLoadError(
-        cause instanceof Error ? cause.message : "Monitored records could not be loaded.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+  const retryLoad = () => {
+    setReloadCount((prev) => prev + 1);
+  };
 
   useEffect(() => {
+    const loadRecordsCallback = async () => {
+      setLoadError("");
+      try {
+        if (!workspaceId) {
+          setRecords([]);
+          setLoading(false);
+          return;
+        }
+        const saved = await loadOperationalMonitoredRecords(workspaceId);
+        setRecords(saved);
+      } catch (cause: unknown) {
+        setLoadError(
+          cause instanceof Error ? cause.message : "Monitored records could not be loaded.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+
     const frame = window.requestAnimationFrame(() => {
-      void loadRecords();
+      void loadRecordsCallback();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [workspaceId, reloadCount]);
 
   const organisations = useMemo(
     () =>
@@ -501,7 +512,7 @@ function MonitoredRecordsContent() {
         {loadError && (
           <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {loadError}
-            <button type="button" onClick={() => void loadRecords()} className="ml-3 font-semibold underline">
+            <button type="button" onClick={retryLoad} className="ml-3 font-semibold underline">
               Retry
             </button>
           </div>
@@ -990,10 +1001,164 @@ function MonitoredRecordsContent() {
   );
 }
 
+function WorkspaceSelector() {
+  const searchParams = useSearchParams();
+  const workspaceParam = searchParams.get("workspace");
+  const [workspaces, setWorkspaces] = useState<OperationalWorkspace[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadWorkspaces() {
+      try {
+        const { loadOperationalWorkspaces } = await import("@/lib/monitoredRecords/repository");
+        const ws = await loadOperationalWorkspaces();
+        if (!active) return;
+        setWorkspaces(ws);
+        setError("");
+      } catch (cause: unknown) {
+        if (!active) return;
+        setError(
+          cause instanceof Error ? cause.message : "Could not load your workspaces."
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadWorkspaces();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col bg-slate-50">
+        <div className="border-b border-slate-200 bg-white px-6 py-6">
+          <div className="mx-auto max-w-5xl">
+            <p className="text-sm font-semibold uppercase tracking-wide text-teal-800">
+              Deadline Monitor
+            </p>
+            <h1 className="mt-1 text-3xl font-bold text-slate-900">Monitored Records</h1>
+          </div>
+        </div>
+        <main className="flex flex-1 items-center justify-center px-6 py-12">
+          <p className="text-slate-600" role="status">
+            Loading your workspaces…
+          </p>
+        </main>
+      </div>
+    );
+  }
+
+  if (error || workspaces.length === 0) {
+    return (
+      <div className="flex min-h-screen flex-col bg-slate-50">
+        <div className="border-b border-slate-200 bg-white px-6 py-6">
+          <div className="mx-auto max-w-5xl">
+            <p className="text-sm font-semibold uppercase tracking-wide text-teal-800">
+              Deadline Monitor
+            </p>
+            <h1 className="mt-1 text-3xl font-bold text-slate-900">Monitored Records</h1>
+          </div>
+        </div>
+        <main className="flex flex-1 items-center justify-center px-6 py-12">
+          <div className="max-w-sm text-center">
+            <h2 className="text-lg font-bold text-slate-900">Select a Workspace</h2>
+            <p className="mt-2 text-sm text-slate-600">
+            {error || "You don&apos;t have access to any workspaces yet."}
+            </p>
+            <Link
+              href="/workspaces"
+              className="mt-4 inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white hover:bg-teal-800"
+            >
+              View All Workspaces
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (workspaceParam) {
+    const selected = workspaces.find((ws) => ws.id === workspaceParam);
+    if (!selected) {
+      return (
+        <div className="flex min-h-screen flex-col bg-slate-50">
+          <div className="border-b border-slate-200 bg-white px-6 py-6">
+            <div className="mx-auto max-w-5xl">
+              <p className="text-sm font-semibold uppercase tracking-wide text-teal-800">
+                Deadline Monitor
+              </p>
+              <h1 className="mt-1 text-3xl font-bold text-slate-900">Monitored Records</h1>
+            </div>
+          </div>
+          <main className="flex flex-1 items-center justify-center px-6 py-12">
+            <div className="max-w-sm text-center">
+              <h2 className="text-lg font-bold text-slate-900">Workspace Not Found</h2>
+              <p className="mt-2 text-sm text-slate-600">
+                You don&apos;t have access to this workspace.
+              </p>
+              <Link
+                href="/workspaces"
+                className="mt-4 inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white hover:bg-teal-800"
+              >
+                View All Workspaces
+              </Link>
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    return (
+      <Suspense fallback={<p className="p-8 text-slate-600" role="status">Loading monitored records...</p>}>
+        <MonitoredRecordsContent />
+      </Suspense>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50">
+      <div className="border-b border-slate-200 bg-white px-6 py-6">
+        <div className="mx-auto max-w-5xl">
+          <p className="text-sm font-semibold uppercase tracking-wide text-teal-800">
+            Deadline Monitor
+          </p>
+          <h1 className="mt-1 text-3xl font-bold text-slate-900">Monitored Records</h1>
+        </div>
+      </div>
+      <main className="flex-1 px-6 py-12">
+        <div className="mx-auto max-w-5xl">
+          <p className="text-slate-600 mb-6">
+            Select a Workspace to view its monitored records.
+          </p>
+          <ul className="space-y-3">
+            {workspaces.map((workspace) => (
+              <li key={workspace.id}>
+                <Link
+                  href={`/monitored-records?workspace=${encodeURIComponent(workspace.id)}`}
+                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-4 hover:border-teal-300 hover:shadow-md"
+                >
+                  <span className="font-semibold text-slate-900">{workspace.name}</span>
+                  <span className="text-teal-600">→</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 export default function MonitoredRecordsPage() {
   return (
     <Suspense fallback={<p className="p-8 text-slate-600" role="status">Loading monitored records...</p>}>
-      <MonitoredRecordsContent />
+      <WorkspaceSelector />
     </Suspense>
   );
 }

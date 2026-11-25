@@ -26,6 +26,7 @@ export type OperationalWorkspace = {
   workspaceType: WorkspaceType;
   workspaceTypeLabel: WorkspaceTypeLabel;
   roleLabel: "Workspace Manager" | "Workspace Member";
+  role: "assistant_consultant" | "client_administrator" | "client_user";
   statusLabel: "Active";
   canOpen: boolean;
 };
@@ -35,7 +36,12 @@ export type OperationalWorkspaceSearchResult<T> = {
   emptyState: "no-authorised-workspaces" | "no-search-results" | null;
 };
 
-const operationalRoles = new Set(["client_administrator", "client_user"]);
+// Phase 3.5: Transitional operational roles during workspace migration
+// - assistant_consultant: preserves existing canonical Monitored Records flow
+// - client_administrator / client_user: existing client dashboard access
+// Platform authority alone grants NO operational workspace access.
+// Future role migration must align Manager/Member authorization, API checks, and RLS together.
+const operationalRoles = new Set(["assistant_consultant", "client_administrator", "client_user"]);
 const recognisedMembershipRoles = new Set([
   "assistant_consultant",
   "client_administrator",
@@ -97,6 +103,7 @@ export function buildOperationalWorkspaces(input: {
       workspaceType: organisation.workspace_type,
       workspaceTypeLabel,
       roleLabel,
+      role: membership.role as "assistant_consultant" | "client_administrator" | "client_user",
       statusLabel: "Active",
       canOpen: openable,
     });

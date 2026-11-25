@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import WorkspaceShell from "@/components/workspace/WorkspaceShell";
 
@@ -19,11 +19,17 @@ import {
   MonitoredRecord,
 } from "@/lib/recordStore";
 import {
-  httpMonitoredRecordRepository,
+  createOperationalMonitoredRecord,
   loadAccessibleOrganisations,
+  loadOperationalWorkspaces,
   type MonitoredOrganisation,
 } from "@/lib/monitoredRecords/repository";
 import { clientBusinessToday } from "@/lib/clientWorkspaceSelectors";
+import {
+  resolveWorkspaceParam,
+  buildMonitoredRecordDetailUrl,
+  buildMonitoredRecordsListUrl,
+} from "@/lib/monitoredRecordsUrlBuilder";
 
 const inputClass =
   "mt-2 min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
@@ -34,6 +40,8 @@ const categoryOneOptions = Object.keys(
 
 export default function NewRecordPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const workspaceParam = searchParams.get("workspace");
 
   const [saving, setSaving] =
     useState(false);
@@ -42,25 +50,36 @@ export default function NewRecordPage() {
 
   const [clients, setClients] = useState<MonitoredOrganisation[]>([]);
   const [loadingOrganisations, setLoadingOrganisations] = useState(true);
+  const [workspaceState, setWorkspaceState] = useState<{ status: "missing" | "unavailable" | "authorised"; workspaceId?: string }>({ status: "missing" });
 
   useEffect(() => {
     let active = true;
-    void loadAccessibleOrganisations()
-      .then((organisations) => {
-        if (active) setClients(organisations);
+    void Promise.all([
+      loadOperationalWorkspaces(),
+      loadAccessibleOrganisations(),
+    ])
+      .then(([workspaces, organisations]) => {
+        if (active) {
+          const authorisedIds = new Set(workspaces.map((w) => w.id));
+          const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
+          setWorkspaceState(state as any);
+          setClients(organisations);
+        }
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(cause instanceof Error ? cause.message : "Organisations could not be loaded.");
+          setError(cause instanceof Error ? cause.message : "Could not load workspaces.");
         }
       })
       .finally(() => {
-        if (active) setLoadingOrganisations(false);
+        if (active) {
+          setLoadingOrganisations(false);
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [workspaceParam]);
 
   const [form, setForm] = useState({
     name: "",
@@ -218,6 +237,11 @@ export default function NewRecordPage() {
   ) {
     event.preventDefault();
 
+    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId) {
+      setError("Workspace is not available or you do not have access.");
+      return;
+    }
+
     if (
       !form.name.trim() ||
       !form.organisationId ||
@@ -275,12 +299,12 @@ export default function NewRecordPage() {
           ),
       };
 
-      const saved = await httpMonitoredRecordRepository.create(
-        form.organisationId,
+      const saved = await createOperationalMonitoredRecord(
+        workspaceState.workspaceId,
         record,
       );
       router.push(
-        `/monitored-records/${saved.id}`
+        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId)
       );
 
       router.refresh();
@@ -302,6 +326,16 @@ export default function NewRecordPage() {
         className="p-6 lg:p-8"
       >
         <div className="mx-auto max-w-5xl space-y-6">
+          {workspaceState.status !== "authorised" && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-4 font-semibold text-red-700"
+            >
+              {workspaceState.status === "missing"
+                ? "Please select a workspace to create a new record."
+                : "Workspace is not available or you do not have access."}
+            </div>
+          )}
           {error && (
             <div
               role="alert"
@@ -623,7 +657,7 @@ export default function NewRecordPage() {
               type="button"
               onClick={() =>
                 router.push(
-                  "/monitored-records"
+                  buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")
                 )
               }
               className="rounded-xl border border-slate-300 px-6 py-3 font-semibold"
@@ -633,7 +667,7 @@ export default function NewRecordPage() {
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || workspaceState.status !== "authorised"}
               className="rounded-xl bg-teal-600 px-7 py-3 font-semibold text-white disabled:opacity-60"
             >
               {saving

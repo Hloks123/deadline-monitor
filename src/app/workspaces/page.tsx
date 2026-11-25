@@ -17,6 +17,7 @@ type WorkspaceListItem = {
   workspaceType: WorkspaceType;
   workspaceTypeLabel: WorkspaceTypeLabel;
   roleLabel: "Workspace Manager" | "Workspace Member";
+  role: "assistant_consultant" | "client_administrator" | "client_user";
   statusLabel: "Active";
   canOpen: boolean;
   summary: {
@@ -161,7 +162,14 @@ export default function WorkspacesPage() {
                         {workspace.summary.monitoredRecords ?? "—"}
                       </p>
                     </div>
-                    {workspace.canOpen ? (
+                    {workspace.role === "assistant_consultant" ? (
+                      <Link
+                        href={`/monitored-records?workspace=${encodeURIComponent(workspace.id)}`}
+                        className="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-5 font-semibold text-white hover:bg-teal-800"
+                      >
+                        View Monitored Records
+                      </Link>
+                    ) : workspace.canOpen ? (
                       <Link
                         href="/client/dashboard"
                         className="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-5 font-semibold text-white hover:bg-teal-800"

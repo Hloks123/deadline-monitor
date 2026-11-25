@@ -57,6 +57,11 @@ export type MonitoredRecordPatch = Partial<
   Omit<MonitoredRecord, "id" | "organisationId" | "organisation">
 >;
 
+export type OperationalWorkspace = {
+  id: string;
+  name: string;
+};
+
 export interface MonitoredRecordRepository {
   list(
     organisationId: string,
@@ -305,6 +310,58 @@ export async function loadAccessibleOrganisations(): Promise<MonitoredOrganisati
   return result.organisations;
 }
 
+export async function loadOperationalWorkspaces(): Promise<OperationalWorkspace[]> {
+  const response = await fetch("/api/workspaces", { cache: "no-store" });
+  if (response.status === 401) {
+    throw new Error("Not authenticated.");
+  }
+  if (!response.ok) {
+    throw new Error("Could not load your workspaces.");
+  }
+  const result = (await response.json()) as unknown;
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("workspaces" in result) ||
+    !Array.isArray(result.workspaces)
+  ) {
+    throw new Error("Invalid workspace data.");
+  }
+  return result.workspaces.map((workspace: unknown) => {
+    if (
+      !workspace ||
+      typeof workspace !== "object" ||
+      !("id" in workspace) ||
+      typeof workspace.id !== "string" ||
+      !("name" in workspace) ||
+      typeof workspace.name !== "string"
+    ) {
+      throw new Error("Invalid workspace in list.");
+    }
+    return { id: workspace.id, name: workspace.name };
+  });
+}
+
+export async function loadOperationalMonitoredRecords(
+  workspaceId: string,
+): Promise<MonitoredRecordEntity[]> {
+  if (!workspaceId) {
+    throw new Error("Workspace ID is required to load monitored records.");
+  }
+  const records: MonitoredRecordEntity[] = [];
+  let offset = 0;
+  do {
+    const page = await httpMonitoredRecordRepository.list(workspaceId, {
+      limit: 500,
+      offset,
+    });
+    records.push(...page.records);
+    if (page.nextOffset === null) break;
+    offset = page.nextOffset;
+  } while (true);
+  return records;
+}
+
 export async function loadAccessibleMonitoredRecords(): Promise<MonitoredRecordEntity[]> {
   const organisations = await loadAccessibleOrganisations();
   const pages = await Promise.all(
@@ -334,6 +391,91 @@ export async function findAccessibleMonitoredRecord(
     { cache: "no-store" },
   );
   if (response.status === 404) return null;
+  return assertResponse<{ record: MonitoredRecordEntity }>(response).then(
+    ({ record }) => record,
+  );
+}
+
+/**
+ * Fetch a single monitored record through a Workspace-scoped endpoint.
+ * Phase 3.5: Ensures record is retrieved from the specified workspace only.
+ * Returns null if workspace doesn't match or record not found.
+ */
+export async function getOperationalMonitoredRecord(
+  workspaceId: string,
+  recordId: string,
+): Promise<MonitoredRecordEntity | null> {
+  if (!workspaceId || !workspaceId.trim()) {
+    throw new Error("Workspace ID is required.");
+  }
+  if (!recordId || !recordId.trim()) {
+    throw new Error("Record ID is required.");
+  }
+  
+  const response = await fetch(
+    `/api/organisations/${encodeURIComponent(workspaceId)}/monitored-records/${encodeURIComponent(recordId)}`,
+    { cache: "no-store" },
+  );
+  if (response.status === 404) return null;
+  return assertResponse<{ record: MonitoredRecordEntity }>(response).then(
+    ({ record }) => record,
+  );
+}
+
+/**
+ * Create a monitored record through a Workspace-scoped endpoint.
+ * Phase 3.5: Ensures record is created in the specified workspace only.
+ */
+export async function createOperationalMonitoredRecord(
+  workspaceId: string,
+  input: MonitoredRecordCreateInput,
+): Promise<MonitoredRecordEntity> {
+  if (!workspaceId || !workspaceId.trim()) {
+    throw new Error("Workspace ID is required.");
+  }
+  
+  const response = await fetch(
+    `/api/organisations/${encodeURIComponent(workspaceId)}/monitored-records`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      cache: "no-store",
+    },
+  );
+  
+  return assertResponse<{ record: MonitoredRecordEntity }>(response).then(
+    ({ record }) => record,
+  );
+}
+
+/**
+ * Update a monitored record through a Workspace-scoped endpoint.
+ * Phase 3.5: Ensures record is updated through the specified workspace only.
+ */
+export async function updateOperationalMonitoredRecord(
+  workspaceId: string,
+  recordId: string,
+  version: number,
+  changes: MonitoredRecordPatch,
+): Promise<MonitoredRecordEntity> {
+  if (!workspaceId || !workspaceId.trim()) {
+    throw new Error("Workspace ID is required.");
+  }
+  if (!recordId || !recordId.trim()) {
+    throw new Error("Record ID is required.");
+  }
+  
+  const response = await fetch(
+    `/api/organisations/${encodeURIComponent(workspaceId)}/monitored-records/${encodeURIComponent(recordId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version, changes }),
+      cache: "no-store",
+    },
+  );
+  
   return assertResponse<{ record: MonitoredRecordEntity }>(response).then(
     ({ record }) => record,
   );

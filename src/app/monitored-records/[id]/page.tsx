@@ -9,6 +9,7 @@ import {
 
 import {
   useParams,
+  useSearchParams,
 } from "next/navigation";
 
 import WorkspaceShell from "@/components/workspace/WorkspaceShell";
@@ -21,10 +22,17 @@ import {
 } from "@/lib/recordStore";
 import { clientBusinessToday } from "@/lib/clientWorkspaceSelectors";
 import {
-  findAccessibleMonitoredRecord,
+  getOperationalMonitoredRecord,
   httpMonitoredRecordRepository,
+  loadOperationalWorkspaces,
   type MonitoredRecordEntity,
 } from "@/lib/monitoredRecords/repository";
+import {
+  resolveWorkspaceParam,
+  buildMonitoredRecordsListUrl,
+  buildMonitoredRecordEditUrl,
+  buildMonitoredRecordHistoryUrl,
+} from "@/lib/monitoredRecordsUrlBuilder";
 
 function displayDate(
   value: string
@@ -79,9 +87,11 @@ function Detail({
 export default function RecordDetailPage() {
   const params =
     useParams();
+  const searchParams = useSearchParams();
 
   const id =
     String(params.id);
+  const workspaceParam = searchParams.get("workspace");
 
   const [
     record,
@@ -108,13 +118,45 @@ export default function RecordDetailPage() {
     const frame = window.requestAnimationFrame(() => {
       setLoading(true);
       setLoadError("");
-      void findAccessibleMonitoredRecord(id)
-        .then((saved) => {
-          if (active) setRecord(saved);
+      
+      void loadOperationalWorkspaces()
+        .then((workspaces) => {
+          if (!active) return;
+
+          const authorisedIds = new Set(workspaces.map((w) => w.id));
+          const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
+
+          if (state.status === "missing") {
+            setLoadError("Please select a workspace.");
+            setLoading(false);
+            return;
+          }
+
+          if (state.status === "unavailable") {
+            setLoadError("Workspace is not available or you do not have access.");
+            setLoading(false);
+            return;
+          }
+
+          return getOperationalMonitoredRecord(state.workspaceId, id)
+            .then((saved) => {
+              if (active) {
+                if (!saved) {
+                  setLoadError("Record not found in this workspace.");
+                } else {
+                  setRecord(saved);
+                }
+              }
+            })
+            .catch((cause: unknown) => {
+              if (active) {
+                setLoadError(cause instanceof Error ? cause.message : "The record could not be loaded.");
+              }
+            });
         })
         .catch((cause: unknown) => {
           if (active) {
-            setLoadError(cause instanceof Error ? cause.message : "The record could not be loaded.");
+            setLoadError(cause instanceof Error ? cause.message : "Could not load workspaces.");
           }
         })
         .finally(() => {
@@ -125,7 +167,7 @@ export default function RecordDetailPage() {
       active = false;
       window.cancelAnimationFrame(frame);
     };
-  }, [id]);
+  }, [id, workspaceParam]);
 
   async function confirmReplacement(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -215,7 +257,7 @@ export default function RecordDetailPage() {
         <div className="p-8">
           {loadError && <p role="alert" className="mb-4 text-red-700">{loadError}</p>}
           <Link
-            href="/monitored-records"
+            href={buildMonitoredRecordsListUrl(record?.organisationId || "")}
             className="font-semibold text-teal-700 hover:text-teal-900"
           >
             ← Back to Monitored Records
@@ -236,7 +278,7 @@ export default function RecordDetailPage() {
       title={record.name}
       actions={
         <Link
-          href={`/monitored-records/${record.id}/edit`}
+          href={buildMonitoredRecordEditUrl(record.id, record.organisationId)}
           className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-600 px-6 font-semibold text-white transition hover:bg-teal-700"
         >
           Edit Record
@@ -397,7 +439,7 @@ export default function RecordDetailPage() {
           <div className="mt-5 flex flex-wrap gap-3">
 
             <Link
-              href={`/monitored-records/${record.id}/edit`}
+              href={buildMonitoredRecordEditUrl(record.id, record.organisationId)}
               className="rounded-xl bg-teal-600 px-6 py-3 font-semibold text-white hover:bg-teal-700"
             >
               Edit Record

@@ -10,7 +10,7 @@ const recognisedMembershipRoles = [
   "client_administrator",
   "client_user",
 ];
-const operationalRoles = ["client_administrator", "client_user"];
+const operationalRoles = ["assistant_consultant", "client_administrator", "client_user"];
 
 type WorkspaceSummary = {
   activeUsers: number | null;

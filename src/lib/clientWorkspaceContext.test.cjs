@@ -512,6 +512,7 @@ test("direct Workspace API requests cannot select another user's Workspace", asy
       "canOpen",
       "id",
       "name",
+      "role",
       "roleLabel",
       "statusLabel",
       "summary",
@@ -694,5 +695,7 @@ test("Workspace card keeps the existing opening route and renders the mapped typ
     "utf8",
   );
   assert.match(page, /href="\/client\/dashboard"/);
+  assert.match(page, /href={`\/monitored-records\?workspace=\${encodeURIComponent\(workspace\.id\)\}`}/);
+  assert.match(page, /workspace\.role === "assistant_consultant"/);
   assert.match(page, /\{workspace\.workspaceTypeLabel\}/);
 });

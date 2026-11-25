@@ -9,6 +9,7 @@ import {
 import {
   useParams,
   useRouter,
+  useSearchParams,
 } from "next/navigation";
 
 import WorkspaceShell from "@/components/workspace/WorkspaceShell";
@@ -19,11 +20,18 @@ import {
   MonitoredRecord,
 } from "@/lib/recordStore";
 import {
-  findAccessibleMonitoredRecord,
-  httpMonitoredRecordRepository,
+  getOperationalMonitoredRecord,
+  updateOperationalMonitoredRecord,
   loadAccessibleOrganisations,
+  loadOperationalWorkspaces,
   type MonitoredOrganisation,
+  type MonitoredRecordEntity,
 } from "@/lib/monitoredRecords/repository";
+import {
+  resolveWorkspaceParam,
+  buildMonitoredRecordDetailUrl,
+  buildMonitoredRecordsListUrl,
+} from "@/lib/monitoredRecordsUrlBuilder";
 
 const inputClass =
   "mt-2 min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-4 text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
@@ -35,11 +43,13 @@ const categoryOneOptions = Object.keys(
 export default function EditRecordPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const id = String(params.id);
+  const workspaceParam = searchParams.get("workspace");
 
   const [originalRecord, setOriginalRecord] =
-    useState<MonitoredRecord | null>(null);
+    useState<MonitoredRecordEntity | null>(null);
   const [originalVersion, setOriginalVersion] = useState<number | null>(null);
 
   const [form, setForm] =
@@ -52,26 +62,39 @@ export default function EditRecordPage() {
     useState(false);
 
   const [clients, setClients] = useState<MonitoredOrganisation[]>([]);
+  const [workspaceState, setWorkspaceState] = useState<{ status: "missing" | "unavailable" | "authorised"; workspaceId?: string }>({ status: "missing" });
 
   useEffect(() => {
     let active = true;
     const frame = window.requestAnimationFrame(() => {
       void Promise.all([
-        findAccessibleMonitoredRecord(id),
+        loadOperationalWorkspaces(),
         loadAccessibleOrganisations(),
       ])
-        .then(([record, organisations]) => {
+        .then(([workspaces, organisations]) => {
           if (!active) return;
-          if (!record) {
-            setError("Record not found or you do not have access.");
+
+          const authorisedIds = new Set(workspaces.map((w) => w.id));
+          const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
+          setWorkspaceState(state as any);
+
+          if (state.status !== "authorised" || !state.workspaceId) {
+            setError("Workspace is not available or you do not have access.");
             return;
           }
+
           setClients(organisations);
-          setOriginalVersion(record.version);
-          setOriginalRecord({ ...record });
-          setForm({
-            ...record,
-          });
+          return getOperationalMonitoredRecord(state.workspaceId, id)
+            .then((record) => {
+              if (!active) return;
+              if (!record) {
+                setError("Record not found in this workspace.");
+                return;
+              }
+              setOriginalVersion(record.version);
+              setOriginalRecord({ ...record });
+              setForm({ ...record });
+            });
         })
         .catch((cause: unknown) => {
           if (active) {
@@ -83,7 +106,7 @@ export default function EditRecordPage() {
       active = false;
       window.cancelAnimationFrame(frame);
     };
-  }, [id]);
+  }, [id, workspaceParam]);
 
   const contacts = (() => {
     if (!form?.organisation) {
@@ -183,9 +206,15 @@ export default function EditRecordPage() {
   ========================================= */
 
   function handleCancel() {
-    router.replace(
-      `/monitored-records/${id}`
-    );
+    if (originalRecord && workspaceState.status === "authorised" && workspaceState.workspaceId) {
+      router.replace(
+        buildMonitoredRecordDetailUrl(id, workspaceState.workspaceId)
+      );
+    } else {
+      router.replace(
+        buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")
+      );
+    }
   }
 
   /* =========================================
@@ -196,6 +225,11 @@ export default function EditRecordPage() {
     event: FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+
+    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId) {
+      setError("Workspace is not available or you do not have access.");
+      return;
+    }
 
     if (
       !form ||
@@ -290,8 +324,8 @@ export default function EditRecordPage() {
     setError("");
 
     try {
-      const saved = await httpMonitoredRecordRepository.update(
-        originalRecord.organisationId,
+      const saved = await updateOperationalMonitoredRecord(
+        workspaceState.workspaceId,
         originalRecord.id,
         originalVersion,
         {
@@ -309,7 +343,7 @@ export default function EditRecordPage() {
       );
 
       router.replace(
-        `/monitored-records/${saved.id}`
+        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId)
       );
 
       router.refresh();
@@ -330,6 +364,29 @@ export default function EditRecordPage() {
         <div className="p-8">
           {error ||
             "Loading record..."}
+        </div>
+      </WorkspaceShell>
+    );
+  }
+
+  if (workspaceState.status !== "authorised") {
+    return (
+      <WorkspaceShell
+        eyebrow="Document Monitoring"
+        title="Edit Monitored Record"
+      >
+        <div className="p-8">
+          <p role="alert" className="mb-4 text-red-700">
+            {workspaceState.status === "missing"
+              ? "Please select a workspace to edit this record."
+              : "Workspace is not available or you do not have access."}
+          </p>
+          <a
+            href={buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")}
+            className="font-semibold text-teal-700 hover:text-teal-900"
+          >
+            ← Back to Monitored Records
+          </a>
         </div>
       </WorkspaceShell>
     );
