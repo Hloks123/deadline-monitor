@@ -4,12 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import SignOutButton from "@/components/auth/SignOutButton";
+import GlobalNavigation from "@/components/navigation/GlobalNavigation";
 
 const navigation = [
   { label: "Overview", href: "/client/dashboard", icon: "▦" },
   { label: "My Records", href: "/client/records", icon: "▤" },
   { label: "My Work", href: "/client/work", icon: "☷" },
-  { label: "Calendar", href: "/client/calendar", icon: "▦" },
   { label: "Notifications", href: "/client/notifications", icon: "♧" },
 ];
 
@@ -62,7 +62,10 @@ export default function ClientSidebar({
         </div>
       </div>
 
-      <nav aria-label="Client workspace navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
+        <GlobalNavigation onNavigate={onNavigate} />
+        <div className="my-3 border-t border-slate-800" />
+      <nav aria-label="Client workspace navigation">
         <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Workspace</p>
         <div className="space-y-0.5">
           {navigation.map((item) => {
@@ -120,6 +123,7 @@ export default function ClientSidebar({
           })}
         </div>
       </nav>
+      </div>
       <div className="shrink-0 border-t border-slate-800 bg-slate-950 p-3">
         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
           <div className="flex items-center gap-3">

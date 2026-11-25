@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import SignOutButton from "@/components/auth/SignOutButton";
+import GlobalNavigation from "@/components/navigation/GlobalNavigation";
 
 type WorkspaceSidebarProps = {
   onNavigate?: () => void;
@@ -106,40 +107,6 @@ function RecurringTasksIcon() {
   );
 }
 
-function CalendarIcon() {
-  return (
-    <Icon>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        className="h-5 w-5"
-      >
-        <rect x="3" y="5" width="18" height="16" rx="2" />
-        <path d="M16 3v4M8 3v4M3 10h18" />
-      </svg>
-    </Icon>
-  );
-}
-
-function BellIcon() {
-  return (
-    <Icon>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        className="h-5 w-5"
-      >
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-        <path d="M10 21h4" />
-      </svg>
-    </Icon>
-  );
-}
-
 function ReportsIcon() {
   return (
     <Icon>
@@ -215,17 +182,6 @@ const workspaceItems = [
     name: "Work",
     href: "/work",
     icon: <RecurringTasksIcon />,
-  },
-  {
-    name: "Calendar",
-    href: "/calendar",
-    icon: <CalendarIcon />,
-  },
-  {
-    name: "Reminders",
-    href: "/reminders",
-    icon: <BellIcon />,
-    count: 3,
   },
 ];
 
@@ -337,7 +293,10 @@ export default function WorkspaceSidebar({
       </div>
 
       {/* SCROLLABLE MENU */}
-      <nav aria-label="Consultant workspace navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
+        <GlobalNavigation onNavigate={onNavigate} />
+        <div className="my-3 border-t border-slate-800" />
+      <nav aria-label="Consultant workspace navigation">
 
         <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
           Workspace
@@ -380,18 +339,6 @@ export default function WorkspaceSidebar({
                 <span className="min-w-0 flex-1 truncate">
                   {item.name}
                 </span>
-
-                {item.count !== undefined && (
-                  <span
-                    className={`flex min-w-[24px] items-center justify-center rounded-full px-1.5 py-1 text-[11px] font-bold ${
-                      active
-                        ? "bg-white text-teal-700"
-                        : "bg-red-500 text-white"
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
 
               </Link>
             );
@@ -479,6 +426,7 @@ export default function WorkspaceSidebar({
         </div>
 
       </nav>
+      </div>
 
       {/* PROFILE */}
       <div className="shrink-0 border-t border-slate-800 bg-slate-950 p-3">

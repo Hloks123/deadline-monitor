@@ -9,6 +9,7 @@ import {
   type WorkspaceTypeLabel,
 } from "@/lib/workspaceTypes";
 import { searchOperationalWorkspaces } from "@/lib/operationalWorkspaces";
+import WorkspacesNavigationShell from "@/components/navigation/WorkspacesNavigationShell";
 
 type WorkspaceListItem = {
   id: string;
@@ -77,7 +78,7 @@ export default function WorkspacesPage() {
       ? searchOperationalWorkspaces(pageState.workspaces, search)
       : null;
 
-  return (
+  const content = (
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-6">
@@ -181,6 +182,9 @@ export default function WorkspacesPage() {
       </section>
     </main>
   );
+  return pageState.status === "error" && pageState.unauthenticated
+    ? content
+    : <WorkspacesNavigationShell>{content}</WorkspacesNavigationShell>;
 }
 
 function isWorkspaceListResponse(value: unknown): value is {
