@@ -140,6 +140,7 @@ export default function ClientWorkspaceShell({ children, title, actions }: Clien
         mobileOpen={mobileNavigationOpen}
         onNavigate={() => setMobileNavigationOpen(false)}
         userName={contextState.status === "ready" ? contextState.userName : ""}
+        organisationName={contextState.status === "ready" ? contextState.organisationName : ""}
         jobTitle={contextState.status === "ready" ? contextState.jobTitle : ""}
         isSeniorManager={contextState.status === "ready" && contextState.isSeniorManager}
       />

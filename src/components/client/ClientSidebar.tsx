@@ -5,22 +5,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import SignOutButton from "@/components/auth/SignOutButton";
 import GlobalNavigation from "@/components/navigation/GlobalNavigation";
+import { getWorkspaceNavigationItems, isWorkspaceNavigationItemActive } from "@/lib/workspaceNavigation";
 
-const navigation = [
-  { label: "Overview", href: "/client/dashboard", icon: "▦" },
-  { label: "My Records", href: "/client/records", icon: "▤" },
-  { label: "My Work", href: "/client/work", icon: "☷" },
+const legacyNavigation = [
   { label: "Notifications", href: "/client/notifications", icon: "♧" },
-];
-
-const insightNavigation = [
-  { label: "Reports", href: "/client/reports", icon: "▥" },
 ];
 
 type ClientSidebarProps = {
   mobileOpen?: boolean;
   onNavigate?: () => void;
   userName: string;
+  organisationName: string;
   jobTitle: string;
   isSeniorManager: boolean;
 };
@@ -29,10 +24,12 @@ export default function ClientSidebar({
   mobileOpen = false,
   onNavigate,
   userName,
+  organisationName,
   jobTitle,
   isSeniorManager,
 }: ClientSidebarProps) {
   const pathname = usePathname();
+  const workspaceItems = getWorkspaceNavigationItems("manager");
 
   return (
     <aside
@@ -65,75 +62,110 @@ export default function ClientSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
         <GlobalNavigation onNavigate={onNavigate} />
         <div className="my-3 border-t border-slate-800" />
-      <nav aria-label="Client workspace navigation">
-        <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Workspace</p>
-        <div className="space-y-0.5">
-          {navigation.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                aria-label={item.label}
-                aria-current={active ? "page" : undefined}
-                title={item.label}
-                className={`group flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                  active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
-                }`}
-              >
-                <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              </Link>
-            );
-          })}
+
+        <div className="mb-3">
+          <p className="cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Workspace</p>
+          <p className="mt-1 px-3 text-sm text-slate-200 truncate">{organisationName || "Workspace"}</p>
         </div>
-        {isSeniorManager && (
-          <Link
-            href="/client/team"
-            onClick={onNavigate}
-            aria-current={pathname === "/client/team" ? "page" : undefined}
-            className={`mt-2 flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-              pathname === "/client/team" ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
-            }`}
-          >
-            <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">♙</span>
-            <span className="min-w-0 flex-1 truncate">Team / Access</span>
-          </Link>
-        )}
-        <div className="my-3 border-t border-slate-800" />
-        <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Insight</p>
-        <div className="space-y-0.5">
-          {insightNavigation.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={`flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                  active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
-                }`}
-              >
-                <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+
+        <nav aria-label="Client workspace navigation">
+          <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Navigation</p>
+          <div className="space-y-0.5">
+            {workspaceItems.map((item) => {
+              const active = isWorkspaceNavigationItemActive(pathname, item.href);
+              const isDisabled = item.href === null;
+
+              if (isDisabled) {
+                return (
+                  <span
+                    key={item.label}
+                    aria-disabled="true"
+                    className="flex min-h-[40px] cursor-not-allowed items-center gap-3 rounded-lg border-l-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500"
+                  >
+                    <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <span className="text-xs">Unavailable</span>
+                  </span>
+                );
+              }
+
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href as string}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={`group flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+                    active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+
+          {(legacyNavigation.length > 0 || isSeniorManager) && (
+            <>
+              <div className="my-3 border-t border-slate-800" />
+              <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Operations</p>
+              <div className="space-y-0.5">
+                {legacyNavigation.map((item) => {
+                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={`flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+                        active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                      }`}
+                    >
+                      <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+                {isSeniorManager && (
+                  <Link
+                    href="/client/team"
+                    onClick={onNavigate}
+                    aria-current={pathname === "/client/team" ? "page" : undefined}
+                    className={`flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+                      pathname === "/client/team" ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                    }`}
+                  >
+                    <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">♙</span>
+                    <span className="min-w-0 flex-1 truncate">Team / Access</span>
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
+        </nav>
       </div>
+
       <div className="shrink-0 border-t border-slate-800 bg-slate-950 p-3">
         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">{userName.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "U"}</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">
+              {userName.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "U"}
+            </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">{userName || "Workspace Member"}</span>
               <span className="mt-0.5 block truncate text-xs text-slate-400">{isSeniorManager ? "Workspace Manager" : jobTitle || "Workspace Member"}</span>
             </span>
           </div>
-          <Link href="/client/account" onClick={onNavigate} aria-current={pathname === "/client/account" ? "page" : undefined} className={`mt-1 flex min-h-[36px] items-center gap-3 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${pathname === "/client/account" ? "bg-slate-800 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>
+          <Link
+            href="/client/account"
+            onClick={onNavigate}
+            aria-current={pathname === "/client/account" ? "page" : undefined}
+            className={`mt-1 flex min-h-[36px] items-center gap-3 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
+              pathname === "/client/account" ? "bg-slate-800 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"
+            }`}
+          >
             <span aria-hidden="true">◉</span>
             Account
           </Link>

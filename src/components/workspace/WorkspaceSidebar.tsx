@@ -169,23 +169,20 @@ const workspaceItems = [
     icon: <DashboardIcon />,
   },
   {
-    name: "Clients",
-    href: "/clients",
-    icon: <ClientsIcon />,
-  },
-  {
     name: "Monitored Records",
     href: "/monitored-records",
     icon: <RecordsIcon />,
   },
   {
-    name: "Work",
+    name: "Work / Tasks",
     href: "/work",
     icon: <RecurringTasksIcon />,
   },
-];
-
-const insightItems = [
+  {
+    name: "Documents",
+    href: null,
+    icon: <span>📄</span>,
+  },
   {
     name: "Reports",
     href: "/reports",
@@ -195,6 +192,14 @@ const insightItems = [
     name: "Audit History",
     href: "/audit-history",
     icon: <AuditIcon />,
+  },
+];
+
+const operationalItems = [
+  {
+    name: "Clients",
+    href: "/clients",
+    icon: <ClientsIcon />,
   },
 ];
 
@@ -305,9 +310,25 @@ export default function WorkspaceSidebar({
         <div className="space-y-0.5">
 
           {workspaceItems.map((item) => {
-            const active = isActive(
-              item.href
-            );
+            const active = item.href ? isActive(item.href) : false;
+            const disabled = item.href === null;
+
+            if (disabled) {
+              return (
+                <div
+                  key={item.name}
+                  aria-disabled="true"
+                  className="group flex min-h-[40px] items-center gap-3 rounded-lg border-l-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500 cursor-not-allowed opacity-50"
+                >
+                  <span className="text-slate-600">
+                    {item.icon}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {item.name}
+                  </span>
+                </div>
+              );
+            }
 
             return (
               <Link
@@ -346,29 +367,33 @@ export default function WorkspaceSidebar({
 
         </div>
 
-        <div className="my-3 border-t border-slate-800" />
-        <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
-          Insight
-        </p>
-        <div className="space-y-0.5">
-          {insightItems.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={`group flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                  active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
-                }`}
-              >
-                <span className={active ? "text-white" : "text-slate-400 group-hover:text-white"}>{item.icon}</span>
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-              </Link>
-            );
-          })}
-        </div>
+        {operationalItems.length > 0 && (
+          <>
+            <div className="my-3 border-t border-slate-800" />
+            <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              Operational
+            </p>
+            <div className="space-y-0.5">
+              {operationalItems.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={`group flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
+                      active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                    }`}
+                  >
+                    <span className={active ? "text-white" : "text-slate-400 group-hover:text-white"}>{item.icon}</span>
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         {/* ADMINISTRATION */}
         <div className="my-4 border-t border-slate-800" />
