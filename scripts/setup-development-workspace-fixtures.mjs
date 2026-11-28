@@ -35,6 +35,12 @@ export const FIXTURE_USERS = [
     email: "dm-isolated@example.test",
     passwordVariable: "DM_TEST_ISOLATED_PASSWORD",
   },
+  {
+    key: "consultant",
+    label: "Test Consultant",
+    email: "dm-consultant@example.test",
+    passwordVariable: "DM_TEST_CONSULTANT_PASSWORD",
+  },
 ];
 
 export const FIXTURE_WORKSPACES = [
@@ -57,10 +63,12 @@ export const FIXTURE_WORKSPACES = [
 ];
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const WORKSPACE_MEMBERSHIPS = [
+export const WORKSPACE_MEMBERSHIPS = [
   { workspaceKey: "company", userKey: "manager", role: "client_administrator" },
   { workspaceKey: "company", userKey: "member", role: "client_user" },
   { workspaceKey: "project", userKey: "isolated", role: "client_administrator" },
+  { workspaceKey: "company", userKey: "consultant", role: "assistant_consultant" },
+  { workspaceKey: "project", userKey: "consultant", role: "assistant_consultant" },
 ];
 
 class FixtureError extends Error {}
@@ -384,8 +392,18 @@ function createAuthClient() {
 
 function checkedData(result, operation) {
   if (result.error) {
-    const code = typeof result.error.code === "string" ? result.error.code : "unknown";
-    fail(`${operation} failed (backend code: ${code}).`);
+    let code = "unknown";
+    let message = "";
+
+    if (typeof result.error.code === "string") {
+      code = result.error.code;
+    }
+    if (typeof result.error.message === "string") {
+      message = result.error.message;
+    }
+
+    const diagnostic = `${operation} failed (code: ${code}${message ? `, message: ${message}` : ""}).`;
+    fail(diagnostic);
   }
   return result.data;
 }
@@ -427,31 +445,44 @@ function resetIdentityMatches(user, fixture) {
 export async function resetFixturePasswords(admin, passwords, safetyInputs) {
   assertModeSafety("reset-passwords", safetyInputs);
   if (!(passwords instanceof Map) || passwords.size !== FIXTURE_USERS.length) {
-    fail("Four strong, unique fixture passwords are required.");
+    fail(`${FIXTURE_USERS.length} strong, unique fixture passwords are required.`);
   }
   const used = new Set();
   for (const fixture of FIXTURE_USERS) {
     const password = passwords.get(fixture.key);
     if (typeof password !== "string" || !validFixturePassword(password) || used.has(password)) {
-      fail("Four strong, unique fixture passwords are required.");
+      fail(`${FIXTURE_USERS.length} strong, unique fixture passwords are required.`);
     }
     used.add(password);
   }
 
   const users = await listFixtureAuthUsers(admin);
-  const ids = new Set();
-  for (const fixture of FIXTURE_USERS) {
-    const user = users.get(fixture.key);
-    if (!resetIdentityMatches(user, fixture) || ids.has(user.id)) {
-      fail(`The existing ${fixture.label} is missing or is not the expected development fixture.`);
-    }
-    ids.add(user.id);
+const ids = new Set();
+
+for (const fixture of FIXTURE_USERS) {
+  const user = users.get(fixture.key);
+
+  // A missing fixture identity may be created later by normal setup.
+  if (!user) {
+    continue;
   }
+
+  // Existing identities must still be verified as owned development fixtures.
+  if (!resetIdentityMatches(user, fixture) || ids.has(user.id)) {
+    fail(`The existing ${fixture.label} is not the expected development fixture.`);
+  }
+
+  ids.add(user.id);
+}
 
   let attempted = 0;
   try {
     for (const fixture of FIXTURE_USERS) {
       const expected = users.get(fixture.key);
+      if (!expected) {
+        continue;
+      }
+      
       const current = checkedData(
         await admin.auth.admin.getUserById(expected.id),
         `Verify ${fixture.label}`,
@@ -836,6 +867,46 @@ export async function ensureMemberMembership(admin, workspace, user) {
     fail("The membership trigger did not preserve the requested Workspace Member role.");
   }
 }
+export async function ensureConsultantMembership(admin, workspace, user) {
+  const existingResult = await admin
+    .from("organisation_memberships")
+    .select("role, active")
+    .eq("organisation_id", workspace.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  const existing = checkedData(
+    existingResult,
+    "Read Test Consultant membership",
+  );
+
+  if (existing) {
+    if (existing.role !== "assistant_consultant" || !existing.active) {
+      fail("The Test Consultant membership conflicts with the fixture.");
+    }
+    return;
+  }
+
+  const insertResult = await admin
+    .from("organisation_memberships")
+    .insert({
+      organisation_id: workspace.id,
+      user_id: user.id,
+      role: "assistant_consultant",
+      active: true,
+    })
+    .select("role, active")
+    .single();
+
+  const inserted = checkedData(
+    insertResult,
+    "Add Test Consultant membership",
+  );
+
+  if (inserted.role !== "assistant_consultant" || !inserted.active) {
+    fail("The membership trigger did not preserve the requested Test Consultant role.");
+  }
+}
 
 export async function verifyFixtureState(admin, users, workspaces) {
   const rolesResult = await admin
@@ -889,7 +960,7 @@ export async function verifyFixtureState(admin, users, workspaces) {
       type: workspace.workspace_type,
     });
     if (
-      membershipCount !== (fixture.key === "company" ? 2 : 1) ||
+      membershipCount !== (fixture.key === "company" ? 3 : 2) ||
       workspace.workspace_type !== fixture.workspaceType
     ) {
       fail(`${fixture.name} fixture counts or type did not verify.`);
@@ -966,6 +1037,18 @@ async function setupFixtures(context) {
     workspaces.get("company"),
     users.get("member"),
   );
+
+  await ensureConsultantMembership(
+  admin,
+  workspaces.get("company"),
+  users.get("consultant"),
+);
+
+await ensureConsultantMembership(
+  admin,
+  workspaces.get("project"),
+  users.get("consultant"),
+);
   const counts = await verifyFixtureState(admin, users, workspaces);
 
   console.log(`Fixture setup verified for ${context.projectName} (${context.projectRef}).`);
@@ -1004,7 +1087,7 @@ async function main(args) {
   try {
     if (mode === "reset-passwords") {
       await resetFixturePasswords(createServiceClient(), passwords, safetyInputs);
-      console.log("Development fixture passwords reset for all four existing accounts.");
+      console.log(`Development fixture passwords reset for all ${FIXTURE_USERS.length} owned fixture accounts.`);
     } else {
       await setupFixtures({ ...context, passwords });
     }

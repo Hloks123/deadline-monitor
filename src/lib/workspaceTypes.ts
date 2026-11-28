@@ -1,6 +1,7 @@
 export const WORKSPACE_TYPE_LABELS = {
   company: "Company",
   department: "Department",
+  client: "Client",
   project: "Project",
   property: "Property",
   fleet: "Fleet",

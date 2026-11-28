@@ -2,6 +2,7 @@
 
 import {
   FormEvent,
+  Suspense,
   useEffect,
   useMemo,
   useState,
@@ -38,7 +39,7 @@ const categoryOneOptions = Object.keys(
   categoryOptions
 ) as CategoryOne[];
 
-export default function NewRecordPage() {
+function NewRecordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const workspaceParam = searchParams.get("workspace");
@@ -62,7 +63,7 @@ export default function NewRecordPage() {
         if (active) {
           const authorisedIds = new Set(workspaces.map((w) => w.id));
           const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
-          setWorkspaceState(state as any);
+          setWorkspaceState(state);
           setClients(organisations);
         }
       })
@@ -678,5 +679,13 @@ export default function NewRecordPage() {
         </div>
       </form>
     </WorkspaceShell>
+  );
+}
+
+export default function NewRecordPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewRecordContent />
+    </Suspense>
   );
 }

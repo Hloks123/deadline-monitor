@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import {
+  Suspense,
   useEffect,
   useState,
 } from "react";
@@ -31,7 +32,6 @@ import {
   resolveWorkspaceParam,
   buildMonitoredRecordsListUrl,
   buildMonitoredRecordEditUrl,
-  buildMonitoredRecordHistoryUrl,
 } from "@/lib/monitoredRecordsUrlBuilder";
 
 function displayDate(
@@ -84,7 +84,7 @@ function Detail({
   );
 }
 
-export default function RecordDetailPage() {
+function RecordDetailContent() {
   const params =
     useParams();
   const searchParams = useSearchParams();
@@ -494,5 +494,13 @@ export default function RecordDetailPage() {
 
       </div>
     </WorkspaceShell>
+  );
+}
+
+export default function RecordDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <RecordDetailContent />
+    </Suspense>
   );
 }

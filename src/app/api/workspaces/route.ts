@@ -162,3 +162,143 @@ export async function GET() {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+export async function POST(request: Request) {
+  const supabase = await createClient();
+
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+
+  if (authError) {
+    if (authError.name === "AuthSessionMissingError") {
+      return NextResponse.json(
+        { error: "Sign in to create a Workspace." },
+        { status: 401 },
+      );
+    }
+
+    return safeBackendFailure();
+  }
+
+  const user = authData.user;
+
+  if (!user) {
+    return NextResponse.json(
+      { error: "Sign in to create a Workspace." },
+      { status: 401 },
+    );
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("active")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    return safeBackendFailure();
+  }
+
+  if (!profile?.active) {
+    return NextResponse.json(
+      { error: "Your account is not active." },
+      { status: 403 },
+    );
+  }
+
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request." },
+      { status: 400 },
+    );
+  }
+
+  if (!body || typeof body !== "object") {
+    return NextResponse.json(
+      { error: "Invalid request." },
+      { status: 400 },
+    );
+  }
+
+  const input = body as {
+    name?: unknown;
+    workspaceType?: unknown;
+    registrationNumber?: unknown;
+  };
+
+  const name =
+    typeof input.name === "string"
+      ? input.name.trim()
+      : "";
+
+  const workspaceType =
+    typeof input.workspaceType === "string"
+      ? input.workspaceType
+      : "";
+
+  const registrationNumber =
+    typeof input.registrationNumber === "string"
+      ? input.registrationNumber.trim()
+      : "";
+
+  const allowedWorkspaceTypes = [
+    "company",
+    "department",
+    "client",
+    "project",
+    "property",
+    "fleet",
+    "personal",
+    "other",
+  ];
+
+  if (!name || name.length > 200) {
+    return NextResponse.json(
+      { error: "Enter a Workspace name between 1 and 200 characters." },
+      { status: 400 },
+    );
+  }
+
+  if (!allowedWorkspaceTypes.includes(workspaceType)) {
+    return NextResponse.json(
+      { error: "Select a valid Workspace type." },
+      { status: 400 },
+    );
+  }
+
+  const { data, error } = await supabase.rpc(
+    "create_self_service_workspace",
+    {
+      target_name: name,
+      target_workspace_type: workspaceType,
+      target_registration_number:
+        registrationNumber || null,
+    },
+  );
+
+  if (error) {
+    console.error("[api/workspaces] Workspace creation failed.");
+
+    return NextResponse.json(
+      { error: "We could not create the Workspace. Please try again." },
+      { status: 400 },
+    );
+  }
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("organisation" in data)
+  ) {
+    return safeBackendFailure();
+  }
+
+  return NextResponse.json(
+    {
+      workspace: data.organisation,
+    },
+    { status: 201 },
+  );
+}

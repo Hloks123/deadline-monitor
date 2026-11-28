@@ -225,10 +225,8 @@ test("Phase 3.5 STEP 4: Workspace-scoped detail/new/edit route tests", async (su
 
       // Edit link should preserve workspace context
       assert.ok(
-        detailPage.includes("/edit") && (
-          detailPage.includes("workspace=") || detailPage.includes("buildMonitoredRecordEditUrl")
-        ),
-        "Edit link must preserve workspace context"
+        detailPage.includes("buildMonitoredRecordEditUrl"),
+        "Edit link must use workspace-scoped URL builder"
       );
     }
   );
@@ -243,10 +241,8 @@ test("Phase 3.5 STEP 4: Workspace-scoped detail/new/edit route tests", async (su
 
       // Back to records link should preserve workspace
       assert.ok(
-        detailPage.includes("monitored-records") && (
-          detailPage.includes("workspace=") || detailPage.includes("Back")
-        ),
-        "Back link must preserve workspace context"
+        detailPage.includes("buildMonitoredRecordsListUrl"),
+        "Back link must use workspace-scoped URL builder"
       );
     }
   );
@@ -385,10 +381,6 @@ test("Phase 3.5 STEP 4: Workspace-scoped detail/new/edit route tests", async (su
       );
       const newPage = fs.readFileSync(
         path.resolve(__dirname, "../app/monitored-records/new/page.tsx"),
-        "utf8"
-      );
-      const editPage = fs.readFileSync(
-        path.resolve(__dirname, "../app/monitored-records/[id]/edit/page.tsx"),
         "utf8"
       );
 

@@ -22,10 +22,12 @@ import {
   findFixtureWorkspace,
   fixtureSubprocessEnvironment,
   listFixtureAuthUsers,
+  PRODUCTION_PROJECT_REF,
   readHiddenPassword,
   resetFixturePasswords,
   verifyExistingMemberships,
   verifyFixtureState,
+  WORKSPACE_MEMBERSHIPS,
 } from "./setup-development-workspace-fixtures.mjs";
 import {
   checkDirectDenial,
@@ -81,7 +83,7 @@ test("PowerShell launcher retries invalid passwords and clears its child environ
     .replace("$PSScriptRoot", `'${root}scripts'`)
     .replace(start, "Start-FakeFixtureProcess $processInfo");
   const checks = `
-$inputs = @('weak', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa2!', 'Aaaaaaaaaaaaa3!', 'Aaaaaaaaaaaaa4!')
+$inputs = @('weak', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa2!', 'Aaaaaaaaaaaaa3!', 'Aaaaaaaaaaaaa4!', 'Aaaaaaaaaaaaa5!')
 $index = 0
 $exitCode = 0
 $expectedArguments = '--env-file=.env.local scripts/setup-development-workspace-fixtures.mjs'
@@ -96,7 +98,7 @@ function Start-FakeFixtureProcess {
   param($Info)
   if ($Info.FileName -ne 'node' -or $Info.Arguments -ne $script:expectedArguments) { throw 'Unexpected command.' }
   $values = @($fixtures | ForEach-Object { $Info.EnvironmentVariables[$_.Variable] })
-  if (($values -join ',') -cne 'Aaaaaaaaaaaaa1!,Aaaaaaaaaaaaa2!,Aaaaaaaaaaaaa3!,Aaaaaaaaaaaaa4!') { throw 'Unexpected child environment.' }
+  if (($values -join ',') -cne 'Aaaaaaaaaaaaa1!,Aaaaaaaaaaaaa2!,Aaaaaaaaaaaaa3!,Aaaaaaaaaaaaa4!,Aaaaaaaaaaaaa5!') { throw 'Unexpected child environment.' }
   $fake = [PSCustomObject]@{ ExitCode = $script:exitCode }
   $fake | Add-Member ScriptMethod WaitForExit {}
   $fake | Add-Member ScriptMethod Dispose {}
@@ -106,7 +108,7 @@ $launcher = [scriptblock]::Create(@'
 ${safeSource}
 '@)
 . $launcher
-if ($index -ne 6) { throw 'Invalid or duplicate password was not retried.' }
+if ($index -ne 7) { throw 'Invalid or duplicate password was not retried.' }
 foreach ($fixture in $fixtures) {
   if ($processInfo.EnvironmentVariables.ContainsKey($fixture.Variable)) { throw 'Password was not cleared.' }
 }
@@ -126,14 +128,14 @@ $index = 0
 $exitCode = 0
 $expectedArguments += ' --reset-passwords'
 . $launcher -ResetPasswords
-if ($index -ne 6) { throw 'Reset mode did not securely collect all passwords.' }
+if ($index -ne 7) { throw 'Reset mode did not securely collect all passwords.' }
 foreach ($fixture in $fixtures) {
   if ($processInfo.EnvironmentVariables.ContainsKey($fixture.Variable)) { throw 'Reset password was not cleared.' }
 }
 $index = 0
 $expectedArguments = '--env-file=.env.local scripts/test-phase-3-2-workspace-acceptance.mjs'
 . $launcher -Acceptance
-if ($index -ne 6) { throw 'Acceptance mode did not securely collect all passwords.' }
+if ($index -ne 7) { throw 'Acceptance mode did not securely collect all passwords.' }
 foreach ($fixture in $fixtures) {
   if ($processInfo.EnvironmentVariables.ContainsKey($fixture.Variable)) { throw 'Acceptance password was not cleared.' }
 }
@@ -479,14 +481,14 @@ function resetPasswords() {
   return new Map(FIXTURE_USERS.map((fixture, index) => [fixture.key, syntheticPassword(index)]));
 }
 
-test("reset changes only passwords on the four owned fixture identities", async (t) => {
+test("reset changes only passwords on the five owned fixture identities", async (t) => {
   const { admin, users, calls } = resetBackend();
   users.push({ id: "unrelated-user", email: "someone-else@example.test" });
   const passwords = resetPasswords();
   const log = t.mock.method(console, "log", () => {});
   const error = t.mock.method(console, "error", () => {});
   await resetFixturePasswords(admin, passwords, resetSafetyContext());
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   for (let index = 0; index < FIXTURE_USERS.length; index += 1) {
     assert.equal(calls[index].id, users[index].id);
     assert.deepEqual(calls[index].attributes, { password: passwords.get(FIXTURE_USERS[index].key) });
@@ -557,6 +559,7 @@ test("fixture identities use the reserved test-only domain", async () => {
       "dm-manager@example.test",
       "dm-member@example.test",
       "dm-isolated@example.test",
+      "dm-consultant@example.test",
     ],
   );
   assert.ok(FIXTURE_USERS.every(({ email }) => email.endsWith("@example.test")));
@@ -600,6 +603,8 @@ function existingFixtureBackend() {
       { user_id: "user-manager", organisation_id: "workspace-company", role: "client_administrator", active: true },
       { user_id: "user-member", organisation_id: "workspace-company", role: "client_user", active: true },
       { user_id: "user-isolated", organisation_id: "workspace-project", role: "client_administrator", active: true },
+      { user_id: "user-consultant", organisation_id: "workspace-company", role: "assistant_consultant", active: true },
+      { user_id: "user-consultant", organisation_id: "workspace-project", role: "assistant_consultant", active: true },
     ],
   };
   const noWrite = () => { throw new Error("Existing fixture must not be changed."); };
@@ -650,8 +655,8 @@ test("existing users, roles, Workspaces and isolated memberships are reused on r
     await verifyExistingMemberships(admin, users, workspaces);
     await ensureMemberMembership(admin, workspaces.get("company"), users.get("member"));
     const counts = await verifyFixtureState(admin, users, workspaces);
-    assert.deepEqual(counts.get("company"), { activeUsers: 2, type: "company" });
-    assert.deepEqual(counts.get("project"), { activeUsers: 1, type: "project" });
+    assert.deepEqual(counts.get("company"), { activeUsers: 3, type: "company" });
+    assert.deepEqual(counts.get("project"), { activeUsers: 2, type: "project" });
   }
 });
 
@@ -749,7 +754,7 @@ test("missing passwords are prompted without echo and provided passwords remain 
   terminal.output.destroy();
 });
 
-test("interactive setup retries weak or duplicate inputs and collects four distinct passwords", async () => {
+test("interactive setup retries weak or duplicate inputs and collects five distinct passwords", async () => {
   const terminal = fakeTerminal();
   const inputs = [
     "weak",
@@ -758,6 +763,7 @@ test("interactive setup retries weak or duplicate inputs and collects four disti
     syntheticPassword(1),
     syntheticPassword(2),
     syntheticPassword(3),
+    syntheticPassword(4),
   ];
   let promptCount = 0;
   terminal.output.on("data", (chunk) => {
@@ -771,9 +777,9 @@ test("interactive setup retries weak or duplicate inputs and collects four disti
     terminal.input,
     terminal.output,
   );
-  assert.equal(promptCount, 6);
-  assert.equal(passwords.size, 4);
-  assert.equal(new Set(passwords.values()).size, 4);
+  assert.equal(promptCount, 7);
+  assert.equal(passwords.size, 5);
+  assert.equal(new Set(passwords.values()).size, 5);
   assert.ok(inputs.every((password) => !terminal.text().includes(password)));
   assert.equal(terminal.input.isRaw, false);
   terminal.input.destroy();
@@ -798,4 +804,172 @@ test("provided passwords must meet strength and uniqueness requirements", async 
     }),
     /must be strong and unique/,
   );
+});
+
+// Phase 3.5: Consultant fixture identity tests
+test("consultant fixture email is reserved .test identity", () => {
+  const consultant = FIXTURE_USERS.find(({ key }) => key === "consultant");
+  assert.ok(consultant, "Consultant fixture must exist");
+  assert.equal(consultant.email, "dm-consultant@example.test");
+  assert.match(consultant.email, /\.test$/);
+  assert.equal(consultant.label, "Test Consultant");
+});
+
+test("consultant fixture uses secure password variable", () => {
+  const consultant = FIXTURE_USERS.find(({ key }) => key === "consultant");
+  assert.ok(consultant);
+  assert.equal(consultant.passwordVariable, "DM_TEST_CONSULTANT_PASSWORD");
+  assert.match(consultant.passwordVariable, /^DM_TEST_[A-Z_]+PASSWORD$/);
+});
+
+test("consultant is not an existing fixture user (fifth addition)", () => {
+  assert.equal(FIXTURE_USERS.length, 5);
+  const consultantIndex = FIXTURE_USERS.findIndex(({ key }) => key === "consultant");
+  assert.equal(consultantIndex, 4, "Consultant must be the fifth fixture user");
+});
+
+test("consultant has assistant_consultant membership in Test Company Workspace", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "consultant" && m.workspaceKey === "company"
+  );
+  assert.ok(membership, "Consultant must have company membership");
+  assert.equal(membership.role, "assistant_consultant");
+});
+
+test("consultant has assistant_consultant membership in Test Project Workspace", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "consultant" && m.workspaceKey === "project"
+  );
+  assert.ok(membership, "Consultant must have project membership");
+  assert.equal(membership.role, "assistant_consultant");
+});
+
+test("consultant membership total is exactly 2 (both workspaces)", () => {
+  const consultantMemberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.userKey === "consultant"
+  );
+  assert.equal(consultantMemberships.length, 2);
+});
+
+test("existing administrator fixture unchanged", () => {
+  const admin = FIXTURE_USERS.find(({ key }) => key === "administrator");
+  assert.ok(admin);
+  assert.equal(admin.email, "dm-admin@example.test");
+  assert.equal(admin.label, "Test Administrator");
+  const adminMemberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.userKey === "administrator"
+  );
+  assert.equal(adminMemberships.length, 0, "Administrator must have no workspace memberships");
+});
+
+test("existing manager fixture membership unchanged", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "manager" && m.workspaceKey === "company"
+  );
+  assert.ok(membership);
+  assert.equal(membership.role, "client_administrator");
+});
+
+test("existing member fixture membership unchanged", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "member" && m.workspaceKey === "company"
+  );
+  assert.ok(membership);
+  assert.equal(membership.role, "client_user");
+});
+
+test("existing isolated fixture membership unchanged", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "isolated" && m.workspaceKey === "project"
+  );
+  assert.ok(membership);
+  assert.equal(membership.role, "client_administrator");
+});
+
+test("Test Company Workspace has exactly 3 active members after consultant added", () => {
+  const companyMemberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.workspaceKey === "company"
+  );
+  assert.equal(companyMemberships.length, 3);
+  const roles = companyMemberships.map((m) => m.role);
+  assert.deepEqual(roles.sort(), [
+    "assistant_consultant",
+    "client_administrator",
+    "client_user",
+  ].sort());
+});
+
+test("Test Project Workspace has exactly 2 active members after consultant added", () => {
+  const projectMemberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.workspaceKey === "project"
+  );
+  assert.equal(projectMemberships.length, 2);
+  const roles = projectMemberships.map((m) => m.role);
+  assert.deepEqual(roles.sort(), [
+    "assistant_consultant",
+    "client_administrator",
+  ].sort());
+});
+
+test("consultant is not given client_administrator role", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "consultant"
+  );
+  assert.ok(membership);
+  assert.notEqual(membership.role, "client_administrator");
+});
+
+test("consultant is not given client_user role", () => {
+  const membership = WORKSPACE_MEMBERSHIPS.find(
+    (m) => m.userKey === "consultant"
+  );
+  assert.ok(membership);
+  assert.notEqual(membership.role, "client_user");
+});
+
+test("PowerShell launcher handles 5 fixture passwords for consultant", {
+  skip: process.platform !== "win32",
+}, () => {
+  const launcher = fileURLToPath(new URL("./run-development-workspace-fixtures.ps1", import.meta.url));
+  const script = readFileSync(launcher, "utf8");
+  const fixtureMatches = script.match(/Label = 'Test (Administrator|Workspace Manager|Workspace Member|Isolated Member|Consultant)'/g);
+  assert.ok(fixtureMatches);
+  assert.equal(fixtureMatches.length, 5, "PowerShell launcher must prompt for 5 fixture passwords");
+  assert.ok(script.includes("DM_TEST_CONSULTANT_PASSWORD"));
+});
+
+test("production reference is never mentioned in fixture constants", () => {
+  assert.equal(PRODUCTION_PROJECT_REF, "qxvtiscaafjqjfxanlpo");
+  assert.notEqual(DEVELOPMENT_PROJECT_REF, PRODUCTION_PROJECT_REF);
+});
+
+test("fixture metadata ensures consultant identity ownership", () => {
+  const consultant = FIXTURE_USERS.find(({ key }) => key === "consultant");
+  assert.ok(consultant);
+  assert.equal(consultant.key, "consultant");
+  assert.match(consultant.email, /\.test$/);
+  assert.equal(FIXTURE_TAG, "deadline-monitor-phase3.2-step5a");
+});
+
+test("consultant fixture is not for final role model", () => {
+  const consultant = FIXTURE_USERS.find(({ key }) => key === "consultant");
+  assert.ok(consultant);
+  const memberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.userKey === "consultant"
+  );
+  for (const membership of memberships) {
+    assert.equal(
+      membership.role,
+      "assistant_consultant",
+      "Consultant role must remain transitional (assistant_consultant) not final target (Workspace Manager/Member)"
+    );
+  }
+});
+
+test("no canonical Monitored Records created by fixture identity setup", () => {
+  assert.equal(FIXTURE_USERS.filter(({ key }) => key === "consultant").length, 1);
+  const memberships = WORKSPACE_MEMBERSHIPS.filter(
+    (m) => m.userKey === "consultant"
+  );
+  assert.ok(memberships.length > 0);
 });

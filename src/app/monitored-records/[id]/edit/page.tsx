@@ -2,6 +2,7 @@
 
 import {
   FormEvent,
+  Suspense,
   useEffect,
   useState,
 } from "react";
@@ -40,7 +41,7 @@ const categoryOneOptions = Object.keys(
   categoryOptions
 ) as CategoryOne[];
 
-export default function EditRecordPage() {
+function EditRecordContent() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -76,7 +77,7 @@ export default function EditRecordPage() {
 
           const authorisedIds = new Set(workspaces.map((w) => w.id));
           const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
-          setWorkspaceState(state as any);
+          setWorkspaceState(state);
 
           if (state.status !== "authorised" || !state.workspaceId) {
             setError("Workspace is not available or you do not have access.");
@@ -743,5 +744,13 @@ export default function EditRecordPage() {
         </div>
       </form>
     </WorkspaceShell>
+  );
+}
+
+export default function EditRecordPage() {
+  return (
+    <Suspense fallback={null}>
+      <EditRecordContent />
+    </Suspense>
   );
 }

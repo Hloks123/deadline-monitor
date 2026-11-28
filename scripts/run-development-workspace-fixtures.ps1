@@ -30,6 +30,7 @@ $fixtures = @(
     @{ Label = 'Test Workspace Manager'; Variable = 'DM_TEST_MANAGER_PASSWORD' }
     @{ Label = 'Test Workspace Member'; Variable = 'DM_TEST_MEMBER_PASSWORD' }
     @{ Label = 'Test Isolated Member'; Variable = 'DM_TEST_ISOLATED_PASSWORD' }
+    @{ Label = 'Test Consultant'; Variable = 'DM_TEST_CONSULTANT_PASSWORD' }
 )
 
 $processInfo = New-Object System.Diagnostics.ProcessStartInfo
