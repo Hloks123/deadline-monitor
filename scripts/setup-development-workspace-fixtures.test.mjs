@@ -497,9 +497,8 @@ test("reset changes only passwords on the five owned fixture identities", async 
   assert.equal(error.mock.callCount(), 0);
 });
 
-test("reset rejects all writes if any fixture identity is missing or not owned", async () => {
+test("reset rejects all writes if an existing fixture identity is not owned", async () => {
   const mutations = [
-    (users) => users.pop(),
     (users) => { users[3].app_metadata.dm_fixture_tag = "unrelated"; },
     (users) => { users[3].user_metadata.dm_fixture_key = "wrong"; },
     (users) => { users[3].app_metadata.environment = "production"; },

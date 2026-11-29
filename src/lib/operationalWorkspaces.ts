@@ -71,10 +71,7 @@ export function buildOperationalWorkspaces(input: {
   const accessibleMemberships = activeMemberships.filter((membership) =>
     activeOrganisations.has(membership.organisation_id),
   );
-  const openable =
-    input.platformAuthority === false &&
-    accessibleMemberships.length === 1 &&
-    operationalRoles.has(accessibleMemberships[0].role);
+
   const seenOrganisationIds = new Set<string>();
   const workspaces: OperationalWorkspace[] = [];
 
@@ -105,7 +102,7 @@ export function buildOperationalWorkspaces(input: {
       roleLabel,
       role: membership.role as "assistant_consultant" | "client_administrator" | "client_user",
       statusLabel: "Active",
-      canOpen: openable,
+      canOpen: operationalRoles.has(membership.role),
     });
   }
 

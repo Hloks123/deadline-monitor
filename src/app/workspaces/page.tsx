@@ -40,24 +40,8 @@ const [workspaceType, setWorkspaceType] = useState<WorkspaceType>("company");
 const [registrationNumber, setRegistrationNumber] = useState("");
 const [creatingWorkspace, setCreatingWorkspace] = useState(false);
 const [createError, setCreateError] = useState("");
-const [userSearch, setUserSearch] = useState("");
-const [userSearchResults, setUserSearchResults] = useState<
-  Array<{
-    id: string;
-    name: string;
-    email: string;
-  }>
->([]);
-const [searchingUsers, setSearchingUsers] = useState(false);
 
-const [selectedUsers, setSelectedUsers] = useState<
-  Array<{
-    id: string;
-    name: string;
-    email: string;
-    role: "client_administrator" | "client_user";
-  }>
->([]);
+
   useEffect(() => {
     let active = true;
 
@@ -96,80 +80,7 @@ const [selectedUsers, setSelectedUsers] = useState<
       active = false;
     };
   }, []);
-  async function searchActiveUsers() {
-  const term = userSearch.trim();
-
-  if (term.length < 2 || searchingUsers) {
-    setUserSearchResults([]);
-    return;
-  }
-
-  setSearchingUsers(true);
-  setCreateError("");
-
-  try {
-    const response = await fetch(
-      `/api/workspaces/users?search=${encodeURIComponent(term)}`,
-      {
-        cache: "no-store",
-      },
-    );
-
-    const result: unknown = await response.json();
-
-    if (
-      !response.ok ||
-      !result ||
-      typeof result !== "object" ||
-      !("users" in result) ||
-      !Array.isArray(result.users)
-    ) {
-      setUserSearchResults([]);
-      setCreateError("We could not search active users.");
-      return;
-    }
-
-    const users = result.users.flatMap((candidate) => {
-      if (
-        !candidate ||
-        typeof candidate !== "object" ||
-        !("id" in candidate) ||
-        typeof candidate.id !== "string" ||
-        !("name" in candidate) ||
-        typeof candidate.name !== "string" ||
-        !("email" in candidate) ||
-        typeof candidate.email !== "string"
-      ) {
-        return [];
-      }
-
-      return [
-        {
-          id: candidate.id,
-          name: candidate.name,
-          email: candidate.email,
-        },
-      ];
-    });
-
-    setUserSearchResults(
-      users.filter(
-        (candidate) =>
-          !selectedUsers.some(
-            (selectedUser) => selectedUser.id === candidate.id,
-          ),
-      ),
-    );
-  } catch {
-    setUserSearchResults([]);
-    setCreateError(
-      "We could not search active users. Check your connection and try again.",
-    );
-  } finally {
-    setSearchingUsers(false);
-  }
-}
-async function createWorkspace() {
+  async function createWorkspace() {
   if (!workspaceName.trim() || creatingWorkspace) return;
 
   setCreatingWorkspace(true);
@@ -442,7 +353,7 @@ async function createWorkspace() {
                       </Link>
                     ) : workspace.canOpen ? (
                       <Link
-                        href="/client/dashboard"
+                        href={`/client/dashboard?workspace=${encodeURIComponent(workspace.id)}`}
                         className="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-5 font-semibold text-white hover:bg-teal-800"
                       >
                         Open Workspace

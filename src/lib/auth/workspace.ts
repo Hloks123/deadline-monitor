@@ -89,7 +89,11 @@ export async function getWorkspaceAccess(
   const visibleOrganisationIds = new Set(
     (visibleOrganisations ?? []).map((organisation) => organisation.id),
   );
-
+console.log("[workspace-access]", {
+  rawMembershipCount: rows?.length ?? 0,
+  requestedOrganisationCount: organisationIds.length,
+  visibleOrganisationCount: visibleOrganisations?.length ?? 0,
+});
   const memberships = (rows ?? []).flatMap((row) => {
     if (
       (row.role !== "assistant_consultant" &&
@@ -114,13 +118,6 @@ export async function getWorkspaceAccess(
   const clientMemberships = memberships.filter(({ role }) =>
     clientRoles.has(role),
   );
-  if (
-    platformRoles.length === 0 &&
-    !memberships.some(({ role }) => consultantRoles.has(role)) &&
-    new Set(clientMemberships.map(({ organisationId }) => organisationId)).size > 1
-  ) {
-    return { status: "no_membership" };
-  }
   const hasClientAccess =
     !memberships.some(({ role }) => consultantRoles.has(role)) &&
     clientMemberships.length > 0;
@@ -221,7 +218,20 @@ export function canAccessConsultantRoute(
 export function getWorkspacePath(
   access: Extract<WorkspaceAccess, { status: "authorized" }>,
 ): string {
-  if (access.defaultWorkspace === "client") return "/client/dashboard";
+  if (access.defaultWorkspace === "client") {
+  const clientWorkspaceIds = new Set(
+    access.memberships
+      .filter(
+        ({ role }) =>
+          role === "client_administrator" || role === "client_user",
+      )
+      .map(({ organisationId }) => organisationId),
+  );
+
+  return clientWorkspaceIds.size > 1
+    ? "/workspaces"
+    : "/client/dashboard";
+}
   if (
     access.platformRoles.includes("main_consultant") &&
     !access.memberships.some(({ role }) => role === "assistant_consultant")

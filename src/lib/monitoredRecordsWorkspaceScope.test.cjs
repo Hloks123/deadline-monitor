@@ -42,21 +42,41 @@ test("Phase 3.5: Monitored Records Workspace Scope - Behavioral isolation tests"
     },
   );
 
-  // BEHAVIORAL TEST 3: Monitored Records API requires assistant_consultant role
+    // BEHAVIORAL TEST 3: Monitored Records access requires exact operational Workspace membership
   await suite.test(
-    "3. /api/organisations/[id]/monitored-records requires assistant_consultant role",
+    "3. Monitored Records access requires an authorised operational membership for the exact Workspace",
     () => {
       const access = require("fs").readFileSync(
-        require("path").resolve(__dirname, "../lib/monitoredRecords/access.ts"),
+        require("path").resolve(
+          __dirname,
+          "../lib/monitoredRecords/access.ts",
+        ),
         "utf8",
       );
+
       assert.ok(
-        access.includes('membership.role === "assistant_consultant"'),
-        "Must require assistant_consultant role"
+        access.includes('"assistant_consultant"'),
+        "Transitional assistant_consultant access must remain supported",
       );
+
       assert.ok(
-        access.includes("membership.organisationId === organisationId"),
-        "Must check organisation membership"
+        access.includes('"client_administrator"'),
+        "Workspace Manager membership must allow Monitored Records access",
+      );
+
+      assert.ok(
+        access.includes('"client_user"'),
+        "Workspace Member membership must allow Monitored Records access",
+      );
+
+      assert.ok(
+        access.includes("membership.organisationId ==="),
+        "Authorization must require exact Workspace membership",
+      );
+
+      assert.ok(
+        !access.includes('_platformRoles.includes("administrator")'),
+        "Platform Administrator authority alone must not grant Monitored Records access",
       );
     },
   );
@@ -95,21 +115,29 @@ test("Phase 3.5: Monitored Records Workspace Scope - Behavioral isolation tests"
     },
   );
 
-  // BEHAVIORAL TEST 6: /workspaces page routes client roles to client/dashboard or unavailable
+    // BEHAVIORAL TEST 6: Client Workspace opening preserves the selected Workspace
   await suite.test(
-    "6. /workspaces page routes client roles to /client/dashboard for single workspace",
+    "6. /workspaces page routes client roles to the selected Workspace dashboard",
     () => {
       const page = require("fs").readFileSync(
-        require("path").resolve(__dirname, "../app/workspaces/page.tsx"),
+        require("path").resolve(
+          __dirname,
+          "../app/workspaces/page.tsx",
+        ),
         "utf8",
       );
+
       assert.ok(
-        page.includes('workspace.canOpen') || page.includes("canOpen"),
-        "Must use canOpen flag for client routing"
+        page.includes("workspace.canOpen") ||
+          page.includes("canOpen"),
+        "Must use canOpen flag for client Workspace routing",
       );
+
       assert.ok(
-        page.includes('href="/client/dashboard"'),
-        "Must route to /client/dashboard for openable workspaces"
+        page.includes(
+          "/client/dashboard?workspace=${encodeURIComponent(workspace.id)}",
+        ),
+        "Client Workspace link must preserve the selected Workspace ID",
       );
     },
   );
@@ -247,21 +275,28 @@ test("Phase 3.5: Monitored Records Workspace Scope - Behavioral isolation tests"
     },
   );
 
-  // BEHAVIORAL TEST 14: Client dashboard link has no workspace parameter
+  // BEHAVIORAL TEST 14: Client dashboard preserves selected Workspace context
   await suite.test(
-    "14. Client dashboard entry is exactly /client/dashboard without query parameters",
+    "14. Client dashboard entry preserves the selected Workspace ID",
     () => {
       const page = require("fs").readFileSync(
-        require("path").resolve(__dirname, "../app/workspaces/page.tsx"),
+        require("path").resolve(
+          __dirname,
+          "../app/workspaces/page.tsx",
+        ),
         "utf8",
       );
+
       assert.ok(
-        page.includes('href="/client/dashboard"'),
-        "Must link to /client/dashboard without parameters"
+        page.includes(
+          "/client/dashboard?workspace=${encodeURIComponent(workspace.id)}",
+        ),
+        "Client dashboard link must include the selected Workspace ID",
       );
+
       assert.ok(
-        !page.includes('/client/dashboard?') && !page.includes('/client/dashboard?workspace'),
-        "Must not append query parameters to client dashboard"
+        page.includes("encodeURIComponent(workspace.id)"),
+        "Workspace ID must be safely encoded in the client dashboard URL",
       );
     },
   );

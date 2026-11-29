@@ -5,7 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import SignOutButton from "@/components/auth/SignOutButton";
 import GlobalNavigation from "@/components/navigation/GlobalNavigation";
-import { getWorkspaceNavigationItems, isWorkspaceNavigationItemActive } from "@/lib/workspaceNavigation";
+import {
+  getWorkspaceNavigationItems,
+  isWorkspaceNavigationItemActive,
+} from "@/lib/workspaceNavigation";
 
 const legacyNavigation = [
   { label: "Notifications", href: "/client/notifications", icon: "♧" },
@@ -18,6 +21,7 @@ type ClientSidebarProps = {
   organisationName: string;
   jobTitle: string;
   isSeniorManager: boolean;
+  workspaceId?: string;
 };
 
 export default function ClientSidebar({
@@ -27,9 +31,13 @@ export default function ClientSidebar({
   organisationName,
   jobTitle,
   isSeniorManager,
+  workspaceId,
 }: ClientSidebarProps) {
   const pathname = usePathname();
-  const workspaceItems = getWorkspaceNavigationItems("manager");
+  const workspaceItems = getWorkspaceNavigationItems(
+    "manager",
+    workspaceId,
+  );
 
   return (
     <aside
@@ -41,18 +49,41 @@ export default function ClientSidebar({
     >
       <div className="shrink-0 border-b border-slate-800 px-4">
         <div className="flex min-h-[76px] items-center">
-          <Link href="/client/dashboard" onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-400">
+          <Link
+            href="/client/dashboard"
+            onClick={onNavigate}
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-400"
+          >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1">
-              <Image src="/deadline-monitor-logo.png" alt="Deadline-Monitor logo" width={44} height={44} priority className="h-full w-full object-contain" />
+              <Image
+                src="/deadline-monitor-logo.png"
+                alt="Deadline-Monitor logo"
+                width={44}
+                height={44}
+                priority
+                className="h-full w-full object-contain"
+              />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[17px] font-bold tracking-tight">Deadline-Monitor</span>
-              <span className="mt-1 block truncate text-[10px] font-bold uppercase tracking-wider text-teal-400">Client Workspace</span>
+              <span className="block truncate text-[17px] font-bold tracking-tight">
+                Deadline-Monitor
+              </span>
+              <span className="mt-1 block truncate text-[10px] font-bold uppercase tracking-wider text-teal-400">
+                Client Workspace
+              </span>
             </span>
-            <span className="sr-only">Deadline-Monitor Client Workspace</span>
+            <span className="sr-only">
+              Deadline-Monitor Client Workspace
+            </span>
           </Link>
+
           {mobileOpen && (
-            <button type="button" aria-label="Close navigation" onClick={onNavigate} className="ml-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 md:hidden">
+            <button
+              type="button"
+              aria-label="Close navigation"
+              onClick={onNavigate}
+              className="ml-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 md:hidden"
+            >
               <span aria-hidden="true">×</span>
             </button>
           )}
@@ -61,19 +92,33 @@ export default function ClientSidebar({
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
         <GlobalNavigation onNavigate={onNavigate} />
+
         <div className="my-3 border-t border-slate-800" />
 
         <div className="mb-3">
-          <p className="cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Workspace</p>
-          <p className="mt-1 px-3 text-sm text-slate-200 truncate">{organisationName || "Workspace"}</p>
+          <p className="cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+            Workspace
+          </p>
+          <p className="mt-1 truncate px-3 text-sm text-slate-200">
+            {organisationName || "Workspace"}
+          </p>
         </div>
 
         <nav aria-label="Client workspace navigation">
-          <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Navigation</p>
+          <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+            Navigation
+          </p>
+
           <div className="space-y-0.5">
             {workspaceItems.map((item) => {
-              const active = isWorkspaceNavigationItemActive(pathname, item.href);
-              const isDisabled = item.href === null;
+              const active =
+                isWorkspaceNavigationItemActive(
+                  pathname,
+                  item.href,
+                );
+
+              const isDisabled =
+                item.href === null;
 
               if (isDisabled) {
                 return (
@@ -82,9 +127,20 @@ export default function ClientSidebar({
                     aria-disabled="true"
                     className="flex min-h-[40px] cursor-not-allowed items-center gap-3 rounded-lg border-l-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500"
                   >
-                    <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    <span className="text-xs">Unavailable</span>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center text-lg"
+                    >
+                      {item.icon}
+                    </span>
+
+                    <span className="min-w-0 flex-1 truncate">
+                      {item.label}
+                    </span>
+
+                    <span className="text-xs">
+                      Unavailable
+                    </span>
                   </span>
                 );
               }
@@ -94,51 +150,104 @@ export default function ClientSidebar({
                   key={item.label}
                   href={item.href as string}
                   onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
+                  aria-current={
+                    active ? "page" : undefined
+                  }
                   className={`group flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                    active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                    active
+                      ? "border-teal-300 bg-teal-700 text-white"
+                      : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                   }`}
                 >
-                  <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center text-lg"
+                  >
+                    {item.icon}
+                  </span>
+
+                  <span className="min-w-0 flex-1 truncate">
+                    {item.label}
+                  </span>
                 </Link>
               );
             })}
           </div>
 
-          {(legacyNavigation.length > 0 || isSeniorManager) && (
+          {(legacyNavigation.length > 0 ||
+            isSeniorManager) && (
             <>
               <div className="my-3 border-t border-slate-800" />
-              <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Operations</p>
+
+              <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                Operations
+              </p>
+
               <div className="space-y-0.5">
                 {legacyNavigation.map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const active =
+                    pathname === item.href ||
+                    pathname.startsWith(
+                      `${item.href}/`,
+                    );
+
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={onNavigate}
-                      aria-current={active ? "page" : undefined}
+                      aria-current={
+                        active
+                          ? "page"
+                          : undefined
+                      }
                       className={`flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                        active ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                        active
+                          ? "border-teal-300 bg-teal-700 text-white"
+                          : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                       }`}
                     >
-                      <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">{item.icon}</span>
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className="flex h-5 w-5 shrink-0 items-center justify-center text-lg"
+                      >
+                        {item.icon}
+                      </span>
+
+                      <span className="min-w-0 flex-1 truncate">
+                        {item.label}
+                      </span>
                     </Link>
                   );
                 })}
+
                 {isSeniorManager && (
                   <Link
                     href="/client/team"
                     onClick={onNavigate}
-                    aria-current={pathname === "/client/team" ? "page" : undefined}
+                    aria-current={
+                      pathname ===
+                      "/client/team"
+                        ? "page"
+                        : undefined
+                    }
                     className={`flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg border-l-2 px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400 ${
-                      pathname === "/client/team" ? "border-teal-300 bg-teal-700 text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
+                      pathname ===
+                      "/client/team"
+                        ? "border-teal-300 bg-teal-700 text-white"
+                        : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                     }`}
                   >
-                    <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center text-lg">♙</span>
-                    <span className="min-w-0 flex-1 truncate">Team / Access</span>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center text-lg"
+                    >
+                      ♙
+                    </span>
+
+                    <span className="min-w-0 flex-1 truncate">
+                      Team / Access
+                    </span>
                   </Link>
                 )}
               </div>
@@ -151,25 +260,52 @@ export default function ClientSidebar({
         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">
-              {userName.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("") || "U"}
+              {userName
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) =>
+                  part.charAt(0).toUpperCase(),
+                )
+                .join("") || "U"}
             </span>
+
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{userName || "Workspace Member"}</span>
-              <span className="mt-0.5 block truncate text-xs text-slate-400">{isSeniorManager ? "Workspace Manager" : jobTitle || "Workspace Member"}</span>
+              <span className="block truncate text-sm font-semibold">
+                {userName ||
+                  "Workspace Member"}
+              </span>
+
+              <span className="mt-0.5 block truncate text-xs text-slate-400">
+                {isSeniorManager
+                  ? "Workspace Manager"
+                  : jobTitle ||
+                    "Workspace Member"}
+              </span>
             </span>
           </div>
+
           <Link
             href="/client/account"
             onClick={onNavigate}
-            aria-current={pathname === "/client/account" ? "page" : undefined}
+            aria-current={
+              pathname === "/client/account"
+                ? "page"
+                : undefined
+            }
             className={`mt-1 flex min-h-[36px] items-center gap-3 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
-              pathname === "/client/account" ? "bg-slate-800 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              pathname === "/client/account"
+                ? "bg-slate-800 text-white"
+                : "text-slate-300 hover:bg-slate-800 hover:text-white"
             }`}
           >
             <span aria-hidden="true">◉</span>
             Account
           </Link>
-          <SignOutButton onNavigate={onNavigate} />
+
+          <SignOutButton
+            onNavigate={onNavigate}
+          />
         </div>
       </div>
     </aside>

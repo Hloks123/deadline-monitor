@@ -1,10 +1,20 @@
 export type WorkspaceNavigationItem = {
-  label: "Overview" | "Monitored Records" | "Work / Tasks" | "Documents" | "Reports" | "Audit History";
+  label:
+    | "Overview"
+    | "Monitored Records"
+    | "Work / Tasks"
+    | "Documents"
+    | "Reports"
+    | "Audit History";
   href: string | null;
   icon?: string;
 };
 
-export type WorkspaceNavigationRole = "manager" | "member" | "consultant" | "admin";
+export type WorkspaceNavigationRole =
+  | "manager"
+  | "member"
+  | "consultant"
+  | "admin";
 
 const WORKSPACE_NAVIGATION_LABELS = [
   "Overview",
@@ -15,10 +25,20 @@ const WORKSPACE_NAVIGATION_LABELS = [
   "Audit History",
 ] as const;
 
-function getClientWorkspaceItems(): WorkspaceNavigationItem[] {
+function getClientWorkspaceItems(
+  workspaceId?: string,
+): WorkspaceNavigationItem[] {
+  const workspaceQuery = workspaceId
+    ? `?workspace=${encodeURIComponent(workspaceId)}`
+    : "";
+
   return [
     { label: "Overview", href: "/client/dashboard", icon: "▦" },
-    { label: "Monitored Records", href: "/client/records", icon: "▤" },
+    {
+      label: "Monitored Records",
+      href: `/client/records${workspaceQuery}`,
+      icon: "▤",
+    },
     { label: "Work / Tasks", href: "/client/work", icon: "☷" },
     { label: "Documents", href: null, icon: "📄" },
     { label: "Reports", href: "/client/reports", icon: "▥" },
@@ -37,13 +57,18 @@ function getConsultantWorkspaceItems(): WorkspaceNavigationItem[] {
   ];
 }
 
-export function getWorkspaceNavigationItems(role: WorkspaceNavigationRole): WorkspaceNavigationItem[] {
+export function getWorkspaceNavigationItems(
+  role: WorkspaceNavigationRole,
+  workspaceId?: string,
+): WorkspaceNavigationItem[] {
   if (role === "manager" || role === "member") {
-    return getClientWorkspaceItems();
+    return getClientWorkspaceItems(workspaceId);
   }
+
   if (role === "consultant" || role === "admin") {
     return getConsultantWorkspaceItems();
   }
+
   return [];
 }
 
@@ -51,11 +76,22 @@ export function getWorkspaceNavigationLabels(): readonly string[] {
   return WORKSPACE_NAVIGATION_LABELS;
 }
 
-export function isWorkspaceNavigationItemActive(pathname: string, href: string | null): boolean {
+export function isWorkspaceNavigationItemActive(
+  pathname: string,
+  href: string | null,
+): boolean {
   if (!href) return false;
-  return pathname === href || pathname.startsWith(`${href}/`);
+
+  const hrefPathname = href.split("?")[0];
+
+  return (
+    pathname === hrefPathname ||
+    pathname.startsWith(`${hrefPathname}/`)
+  );
 }
 
-export function isWorkspaceNavigationLabel(value: unknown): value is WorkspaceNavigationItem["label"] {
+export function isWorkspaceNavigationLabel(
+  value: unknown,
+): value is WorkspaceNavigationItem["label"] {
   return WORKSPACE_NAVIGATION_LABELS.includes(value as never);
 }

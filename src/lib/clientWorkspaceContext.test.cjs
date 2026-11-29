@@ -247,7 +247,7 @@ test("Workspace Members and Managers see only their active operational Workspace
       { name: "Workspace Beta", roleLabel: "Workspace Manager", statusLabel: "Active" },
     ],
   );
-  assert.ok(workspaces.every(({ canOpen }) => !canOpen));
+  assert.ok(workspaces.every(({ canOpen }) => canOpen));
 });
 
 test("only one active member Workspace without platform authority can use the existing open route", () => {
@@ -317,7 +317,7 @@ test("Assistant Consultant, inactive profiles, and platform authority do not gra
   });
   assert.equal(administratorWorkspace.length, 1);
   assert.equal(administratorWorkspace[0].roleLabel, "Workspace Manager");
-  assert.equal(administratorWorkspace[0].canOpen, false);
+  assert.equal(administratorWorkspace[0].canOpen, true);
 });
 
 test("account-only users and inactive historical memberships get an empty Workspace list", () => {
@@ -624,25 +624,39 @@ test("existing organisations backfilled as Company expose the Company type", () 
   assert.equal(workspaces[0].workspaceTypeLabel, "Company");
 });
 
-test("unsupported Workspace type values are rejected by the list builder", () => {
-  assert.equal(isWorkspaceType("client"), false);
-  assert.equal(getWorkspaceTypeLabel("client"), null);
+test("Client is supported as a Workspace type", () => {
+  assert.equal(isWorkspaceType("client"), true);
+  assert.equal(getWorkspaceTypeLabel("client"), "Client");
 
   const workspaces = buildOperationalWorkspaces({
     userId: "user-a",
     profileActive: true,
     memberships: [
-      { user_id: "user-a", organisation_id: "org-a", role: "client_user", active: true },
+      {
+        user_id: "user-a",
+        organisation_id: "org-a",
+        role: "client_user",
+        active: true,
+      },
     ],
-    organisations: [{
-      id: "org-a",
-      name: "Unsupported Type",
-      status: "active",
-      workspace_type: "client",
-    }],
+    organisations: [
+      {
+        id: "org-a",
+        name: "Client Workspace",
+        status: "active",
+        workspace_type: "client",
+      },
+    ],
     platformAuthority: false,
   });
-  assert.deepEqual(workspaces, []);
+
+  assert.equal(workspaces.length, 1);
+  assert.equal(workspaces[0].id, "org-a");
+  assert.equal(workspaces[0].name, "Client Workspace");
+  assert.equal(workspaces[0].workspaceType, "client");
+  assert.equal(workspaces[0].workspaceTypeLabel, "Client");
+  assert.equal(workspaces[0].role, "client_user");
+  assert.equal(workspaces[0].canOpen, true);
 });
 
 test("Workspace search matches trimmed, case-insensitive partial names and type labels", () => {
@@ -689,13 +703,29 @@ test("Workspace search keeps no-authorised-workspaces and no-search-results dist
   );
 });
 
-test("Workspace card keeps the existing opening route and renders the mapped type label", () => {
+test("Workspace card preserves selected Workspace context and renders the mapped type label", () => {
   const page = fs.readFileSync(
     path.resolve(__dirname, "../app/workspaces/page.tsx"),
     "utf8",
   );
-  assert.match(page, /href="\/client\/dashboard"/);
-  assert.match(page, /href={`\/monitored-records\?workspace=\${encodeURIComponent\(workspace\.id\)\}`}/);
-  assert.match(page, /workspace\.role === "assistant_consultant"/);
-  assert.match(page, /\{workspace\.workspaceTypeLabel\}/);
+
+  assert.match(
+    page,
+    /href={`\/client\/dashboard\?workspace=\${encodeURIComponent\(workspace\.id\)}`}/,
+  );
+
+  assert.match(
+    page,
+    /href={`\/monitored-records\?workspace=\${encodeURIComponent\(workspace\.id\)}`}/,
+  );
+
+  assert.match(
+    page,
+    /workspace\.role === "assistant_consultant"/,
+  );
+
+  assert.match(
+    page,
+    /\{workspace\.workspaceTypeLabel\}/,
+  );
 });
