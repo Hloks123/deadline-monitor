@@ -68,7 +68,7 @@ test("Manager client Workspace sees all six items with correct routes", () => {
   assert.equal(items[2].href, "/client/work");
   assert.equal(items[3].href, null);
   assert.equal(items[4].href, "/client/reports");
-  assert.equal(items[5].href, null);
+  assert.equal(items[5].href, "/client/audit-history");
 });
 
 test("Member client Workspace sees same six items", () => {
@@ -87,7 +87,7 @@ test("Member client Workspace sees same six items", () => {
   assert.equal(items[2].href, "/client/work");
   assert.equal(items[3].href, null);
   assert.equal(items[4].href, "/client/reports");
-  assert.equal(items[5].href, null);
+  assert.equal(items[5].href, "/client/audit-history");
 });
 
 test("Consultant Workspace sees all six items with existing routes", () => {
@@ -118,15 +118,41 @@ test("Documents is disabled for all roles", () => {
   }
 });
 
-test("Client Audit History is disabled", () => {
+test("Client Audit History uses the Workspace route", () => {
   for (const role of ["manager", "member"]) {
     const items = getWorkspaceNavigationItems(role);
     const auditHistory = items.find((i) => i.label === "Audit History");
     assert.ok(auditHistory, `Audit History item exists for role: ${role}`);
-    assert.equal(auditHistory.href, null, `Audit History has no href for client role: ${role}`);
+    assert.equal(auditHistory.href, "/client/audit-history", `Audit History uses the client route for role: ${role}`);
   }
 });
 
+test("Workspace-scoped Reports and Audit History preserve the selected Workspace", () => {
+  for (const role of ["manager", "member"]) {
+    const items = getWorkspaceNavigationItems(role, "org-a");
+
+    const reports = items.find(
+      (item) => item.label === "Reports",
+    );
+
+    const auditHistory = items.find(
+      (item) => item.label === "Audit History",
+    );
+
+    assert.ok(reports);
+    assert.ok(auditHistory);
+
+    assert.equal(
+      reports.href,
+      "/client/reports?workspace=org-a",
+    );
+
+    assert.equal(
+      auditHistory.href,
+      "/client/audit-history?workspace=org-a",
+    );
+  }
+});
 test("Consultant Audit History uses existing authorised route", () => {
   const items = getWorkspaceNavigationItems("consultant");
   const auditHistory = items.find((i) => i.label === "Audit History");
@@ -139,7 +165,6 @@ test("disabled items have no href", () => {
   const disabledItems = managerItems.filter((i) => !i.href);
   assert.ok(disabledItems.length > 0);
   assert.ok(disabledItems.some((i) => i.label === "Documents"));
-  assert.ok(disabledItems.some((i) => i.label === "Audit History"));
   for (const item of disabledItems) {
     assert.equal(item.href, null);
   }

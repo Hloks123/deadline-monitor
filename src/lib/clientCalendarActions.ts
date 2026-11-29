@@ -113,6 +113,7 @@ function auditCalendarCreation(
   addAuditEvent({
     recordId,
     recordName: entityName,
+    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
     organisation: getClientWorkspaceOrganisation()?.company || CLIENT_WORKSPACE_ORGANISATION_ID,
     user: CLIENT_WORKSPACE_USER,
     action,

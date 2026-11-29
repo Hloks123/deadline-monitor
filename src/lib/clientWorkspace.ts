@@ -272,6 +272,7 @@ export function saveClientRecord(input: ClientRecordInput, recordId?: string) {
   addAuditEvent({
     recordId: updated.id,
     recordName: updated.name,
+    organisationId: updated.organisationId,
     organisation: updated.organisation,
     user: CLIENT_WORKSPACE_USER,
     action: existing ? "Client monitored record edited" : "Client monitored record created",
@@ -287,6 +288,7 @@ export function saveClientRecord(input: ClientRecordInput, recordId?: string) {
     addAuditEvent({
       recordId: updated.id,
       recordName: updated.name,
+      organisationId: updated.organisationId,
       organisation: updated.organisation,
       user: CLIENT_WORKSPACE_USER,
       action: field === "expiryDate" ? "Expiry date changed" : field === "contact" ? "Responsible contact changed" : "Client record field changed",
@@ -321,6 +323,7 @@ export function scheduleClientRecordFollowUp(input: {
   addAuditEvent({
     recordId: updated.id,
     recordName: updated.name,
+    organisationId: updated.organisationId,
     organisation: updated.organisation,
     user: CLIENT_WORKSPACE_USER,
     action: "Follow-up created from Calendar",
@@ -529,6 +532,7 @@ export function confirmClientReplacement(input: {
   addAuditEvent({
     recordId: record.id,
     recordName: record.name,
+    organisationId: record.organisationId,
     organisation: record.organisation,
     user: CLIENT_WORKSPACE_USER,
     action: "Client replacement date confirmed",

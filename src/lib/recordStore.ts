@@ -89,6 +89,7 @@ export type AuditEvent = {
   id: string;
   recordId: string;
   recordName: string;
+  organisationId?: string;
   organisation: string;
   user: string;
   action: string;

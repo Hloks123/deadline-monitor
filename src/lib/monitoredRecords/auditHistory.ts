@@ -44,6 +44,25 @@ export type MonitoredRecordAuditHistory = {
   truncated: boolean;
 };
 
+export function selectWorkspaceAuditEvents<
+  T extends { organisationId?: string }
+>(
+  events: T[],
+  organisationId: string,
+): T[] {
+  const selectedOrganisationId =
+    organisationId.trim();
+
+  if (!selectedOrganisationId) {
+    return [];
+  }
+
+  return events.filter(
+    (event) =>
+      event.organisationId ===
+      selectedOrganisationId,
+  );
+}
 export function selectAuditHistorySource<T extends { recordId: string }>(
   selectedRecordId: string,
   localEvents: T[],

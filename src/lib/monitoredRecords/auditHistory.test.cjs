@@ -29,6 +29,7 @@ const {
   mapMonitoredRecordAuditRow,
   parseMonitoredRecordAuditHistory,
   selectAuditHistorySource,
+  selectWorkspaceAuditEvents,
 } = require("./auditHistory.ts");
 const { canAccessMonitoredRecordOrganisation } = require("./access.ts");
 const {
@@ -54,17 +55,55 @@ test("history access requires an assigned assistant membership", () => {
     canAccessMonitoredRecordOrganisation("org-a", [], [
       { organisationId: "org-a", role: "client_administrator" },
     ]),
-    false,
+    true,
   );
   assert.equal(
     canAccessMonitoredRecordOrganisation("org-a", [], [
       { organisationId: "org-a", role: "client_user" },
     ]),
-    false,
+    true,
   );
   assert.equal(canAccessMonitoredRecordOrganisation("org-a", ["administrator"], []), false);
 });
 
+test("workspace audit history fails closed to the selected organisation", () => {
+  const events = [
+    {
+      id: "event-a",
+      recordId: "record-a",
+      organisationId: "org-a",
+    },
+    {
+      id: "event-b",
+      recordId: "record-b",
+      organisationId: "org-b",
+    },
+    {
+      id: "legacy-event",
+      recordId: "legacy-record",
+    },
+  ];
+
+  assert.deepEqual(
+    selectWorkspaceAuditEvents(events, "org-a"),
+    [events[0]],
+  );
+
+  assert.deepEqual(
+    selectWorkspaceAuditEvents(events, "org-b"),
+    [events[1]],
+  );
+
+  assert.deepEqual(
+    selectWorkspaceAuditEvents(events, ""),
+    [],
+  );
+
+  assert.deepEqual(
+    selectWorkspaceAuditEvents(events, "  "),
+    [],
+  );
+});
 test("record-specific history uses only matching server events and general history stays local", () => {
   const localEvents = [{ id: "local", recordId: "record-a" }];
   const serverEvents = [

@@ -71,6 +71,7 @@ export function saveRecurringTask(input: RecurringTaskInput, id?: string) {
     addAuditEvent({
       recordId: "",
       recordName: task.name,
+      organisationId: task.organisationId,
       organisation,
       user: DEMO_OWNER,
       action,
@@ -116,6 +117,7 @@ export function setRecurringTaskStatus(
   addAuditEvent({
     recordId: "",
     recordName: task.name,
+    organisationId: task.organisationId,
     organisation: getClient(task.organisationId)?.company || task.organisationId,
     user: "Prototype Consultant",
     action: status === "active"

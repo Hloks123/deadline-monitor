@@ -166,9 +166,9 @@ test("Phase 3.5: Foundation hardening - Behavioral verification", async (suite) 
     }
   );
 
-  // BEHAVIORAL TEST 9: Page routing preserves /client/dashboard without query params
+  // BEHAVIORAL TEST 9: Page routing preserves selected Workspace context for client dashboard
   await suite.test(
-    "9. Behavioral: /workspaces page routes clients to /client/dashboard without query params",
+    "9. Behavioral: /workspaces page routes clients to selected Workspace dashboard",
     () => {
       const page = fs.readFileSync(
         path.resolve(__dirname, "../app/workspaces/page.tsx"),
@@ -176,12 +176,12 @@ test("Phase 3.5: Foundation hardening - Behavioral verification", async (suite) 
       );
       
       assert.ok(
-        page.includes('href="/client/dashboard"'),
-        "Must link to /client/dashboard"
+        page.includes('/client/dashboard?workspace='),
+        "Must link to the selected client Workspace dashboard"
       );
       assert.ok(
-        !page.includes('/client/dashboard?') || !page.includes('workspace='),
-        "Client dashboard link must not have workspace query parameter"
+        page.includes('encodeURIComponent(workspace.id)'),
+        "Client dashboard link must preserve the selected Workspace ID"
       );
     }
   );

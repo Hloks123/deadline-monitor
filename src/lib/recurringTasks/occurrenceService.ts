@@ -74,6 +74,7 @@ function logOccurrenceChange(
   addAuditEvent({
     recordId: "",
     recordName: occurrence.recurringTaskName || occurrence.recurringTaskId,
+    organisationId: occurrence.organisationId,
     organisation: getClient(occurrence.organisationId)?.company || occurrence.organisationId,
     user: actor,
     action,

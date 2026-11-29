@@ -215,6 +215,7 @@ function audit(action: string, entityType: string, entityId: string, entityName:
   addAuditEvent({
     recordId: entityType === "record" ? entityId : "",
     recordName: entityName,
+    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
     organisation: getClient(CLIENT_WORKSPACE_ORGANISATION_ID)?.company || CLIENT_WORKSPACE_ORGANISATION_ID,
     user: CLIENT_WORKSPACE_USER,
     action,
