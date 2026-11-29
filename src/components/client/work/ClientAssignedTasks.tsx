@@ -10,7 +10,13 @@ import useClientWorkspaceData, {
 const fieldClass = "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900";
 
 export default function ClientAssignedTasks() {
-  const { team, userId, assignedTasks: tasks, assignedTasksError } = useClientWorkspaceData();
+  const {
+  team,
+  userId,
+  authOrganisationId,
+  assignedTasks: tasks,
+  assignedTasksError,
+} = useClientWorkspaceData();
   const [assignedTo, setAssignedTo] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -33,7 +39,9 @@ export default function ClientAssignedTasks() {
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/client/tasks", {
+      const response = await fetch(
+  `/api/client/tasks?workspace=${encodeURIComponent(authOrganisationId)}`,
+  {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -43,7 +51,8 @@ export default function ClientAssignedTasks() {
           dueDate,
           priority,
         }),
-      });
+      },
+);
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(errorFrom(result, "The task could not be assigned."));
       dispatchTaskRefresh(result);
@@ -63,7 +72,9 @@ export default function ClientAssignedTasks() {
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/client/tasks", {
+      const response = await fetch(
+  `/api/client/tasks?workspace=${encodeURIComponent(authOrganisationId)}`,
+  {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -73,7 +84,8 @@ export default function ClientAssignedTasks() {
           assignedTo,
           note,
         }),
-      });
+        },
+);
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(errorFrom(result, "The task could not be updated."));
       dispatchTaskRefresh(result);

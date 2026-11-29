@@ -348,12 +348,12 @@ export default function useClientWorkspaceData() {
       const requestNumber = ++latestRequest;
 
       try {
-        const response = await fetch(
-          "/api/client/tasks",
-          {
-            cache: "no-store",
-          },
-        );
+       const response = await fetch(
+  `/api/client/tasks?workspace=${encodeURIComponent(organisationId)}`,
+  {
+    cache: "no-store",
+  },
+);
 
         const result: unknown =
           await response.json();
