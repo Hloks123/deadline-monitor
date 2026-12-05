@@ -7,14 +7,15 @@ import WorkspaceCommandBar from "@/components/workspace/WorkspaceCommandBar";
 type ClientHeaderProps = {
   title: string;
   actions?: ReactNode;
+  workspaceId?: string;
   mobileNavigationOpen: boolean;
   onOpenNavigation: () => void;
 };
 
-export default function ClientHeader({ title, actions, mobileNavigationOpen, onOpenNavigation }: ClientHeaderProps) {
+export default function ClientHeader({ title, actions, workspaceId, mobileNavigationOpen, onOpenNavigation }: ClientHeaderProps) {
   return (
     <header className="shrink-0 border-b border-slate-800 bg-slate-950 text-white">
-      <WorkspaceBreadcrumbs workspace="Client Workspace" title={title} />
+      <WorkspaceBreadcrumbs workspace="Client Workspace" title={title} workspaceId={workspaceId} />
       <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <button

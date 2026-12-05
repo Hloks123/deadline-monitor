@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { emitKeypressEvents } from "node:readline";
@@ -43,6 +44,13 @@ export const FIXTURE_USERS = [
   },
 ];
 
+export const PROJECT_MANAGER_FIXTURE = {
+  key: "project_manager",
+  label: "Test Project Manager",
+  email: "dm-project-manager@example.test",
+};
+const ALL_FIXTURE_USERS = [...FIXTURE_USERS, PROJECT_MANAGER_FIXTURE];
+
 export const FIXTURE_WORKSPACES = [
   {
     key: "company",
@@ -58,15 +66,24 @@ export const FIXTURE_WORKSPACES = [
     registrationNumber: "DM-DEV-FIXTURE-PHASE3-2-STEP5A-B",
     workspaceType: "project",
     activeUserLimit: 5,
-    managerKey: "isolated",
+    managerKey: "project_manager",
   },
 ];
+
+export const FIXTURE_CONTACT = {
+  id: "c54a228a-6c8d-4c36-ab30-7d293b2cd58c",
+  workspaceKey: "company",
+  name: "Test Authorised Contact",
+  email: "test-contact-company@example.test",
+  roleTitle: "Test Contact",
+};
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const WORKSPACE_MEMBERSHIPS = [
   { workspaceKey: "company", userKey: "manager", role: "client_administrator" },
   { workspaceKey: "company", userKey: "member", role: "client_user" },
-  { workspaceKey: "project", userKey: "isolated", role: "client_administrator" },
+  { workspaceKey: "project", userKey: "isolated", role: "client_user" },
+  { workspaceKey: "project", userKey: "project_manager", role: "client_administrator" },
   { workspaceKey: "company", userKey: "consultant", role: "assistant_consultant" },
   { workspaceKey: "project", userKey: "consultant", role: "assistant_consultant" },
 ];
@@ -164,11 +181,11 @@ export function assertDevelopmentSafety({
 }
 
 export function assertModeSafety(mode, context) {
-  if (mode !== "setup" && mode !== "cleanup" && mode !== "reset-passwords" && mode !== "acceptance") {
+  if (mode !== "setup" && mode !== "contacts-only" && mode !== "cleanup" && mode !== "reset-passwords" && mode !== "acceptance") {
     fail("The fixture operation mode is invalid.");
   }
   const result = assertDevelopmentSafety(context);
-  if (mode === "reset-passwords" || mode === "acceptance") {
+  if (mode === "setup" || mode === "contacts-only" || mode === "reset-passwords" || mode === "acceptance") {
     const assignments = (context.localEnvText ?? "").split(/\r?\n/).filter(
       (line) => /^\s*(?:export\s+)?NEXT_PUBLIC_SUPABASE_URL\s*=/.test(line),
     );
@@ -409,7 +426,7 @@ function checkedData(result, operation) {
 }
 
 export async function listFixtureAuthUsers(admin) {
-  const fixtureByEmail = new Map(FIXTURE_USERS.map((user) => [user.email, user]));
+  const fixtureByEmail = new Map(ALL_FIXTURE_USERS.map((user) => [user.email, user]));
   const matches = new Map();
   for (let page = 1; page <= 100; page += 1) {
     const result = await admin.auth.admin.listUsers({ page, perPage: 1000 });
@@ -442,7 +459,12 @@ function resetIdentityMatches(user, fixture) {
   );
 }
 
-export async function resetFixturePasswords(admin, passwords, safetyInputs) {
+export async function resetFixturePasswords(
+  admin,
+  passwords,
+  safetyInputs,
+  createClientForAuth = createAuthClient,
+) {
   assertModeSafety("reset-passwords", safetyInputs);
   if (!(passwords instanceof Map) || passwords.size !== FIXTURE_USERS.length) {
     fail(`${FIXTURE_USERS.length} strong, unique fixture passwords are required.`);
@@ -499,6 +521,18 @@ for (const fixture of FIXTURE_USERS) {
       )?.user;
       if (updated?.id !== expected.id || !resetIdentityMatches(updated, fixture)) {
         fail(`The ${fixture.label} password reset could not be verified.`);
+      }
+      const authClient = createClientForAuth();
+      const signInResult = await authClient.auth.signInWithPassword({
+        email: fixture.email,
+        password: passwords.get(fixture.key),
+      });
+      if (
+        signInResult.error ||
+        !signInResult.data?.user?.id ||
+        signInResult.data.user.id !== expected.id
+      ) {
+        fail(`The ${fixture.label} password reset could not be authenticated.`);
       }
     }
   } catch {
@@ -594,7 +628,33 @@ export async function ensureFixtureUsers(admin, passwords, existingUsers) {
       );
     }
   }
+  users.set(PROJECT_MANAGER_FIXTURE.key, await ensureProjectManagerFixture(admin, users.get(PROJECT_MANAGER_FIXTURE.key)));
   return users;
+}
+
+export async function ensureProjectManagerFixture(admin, existingUser) {
+  const fixture = PROJECT_MANAGER_FIXTURE;
+  let user = existingUser;
+  if (!user) {
+    const result = await admin.auth.admin.createUser({
+      email: fixture.email,
+      password: `Dm!9${randomBytes(32).toString("base64url")}`,
+      email_confirm: true,
+      user_metadata: { display_name: fixture.label, dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
+      app_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
+    });
+    user = checkedData(result, `Create ${fixture.label}`)?.user;
+  }
+  if (!user || !user.email_confirmed_at || !resetIdentityMatches(user, fixture)) {
+    fail("The Project Manager fixture identity could not be verified.");
+  }
+  const result = await admin.from("profiles").select("id, display_name, email, active")
+    .eq("id", user.id).maybeSingle();
+  const profile = checkedData(result, "Verify Project Manager fixture profile");
+  if (!profile || profile.email !== fixture.email || profile.display_name !== fixture.label || !profile.active) {
+    fail("The Project Manager fixture profile could not be verified.");
+  }
+  return user;
 }
 
 export async function ensureAdministratorRole(admin, administratorId) {
@@ -630,7 +690,7 @@ export async function ensureAdministratorRole(admin, administratorId) {
 }
 
 async function verifyNonAdministratorRoles(admin, users) {
-  const ids = ["manager", "member", "isolated"]
+  const ids = ["manager", "member", "isolated", "consultant", "project_manager"]
     .map((key) => users.get(key)?.id)
     .filter(Boolean);
   if (!ids.length) return;
@@ -682,6 +742,82 @@ export async function findFixtureWorkspace(admin, fixture) {
   return workspace;
 }
 
+function contactMatchesFixture(contact, workspaceId) {
+  return contact.id === FIXTURE_CONTACT.id &&
+    contact.organisation_id === workspaceId &&
+    contact.email === FIXTURE_CONTACT.email &&
+    contact.name === FIXTURE_CONTACT.name &&
+    contact.role_title === FIXTURE_CONTACT.roleTitle &&
+    contact.phone === null &&
+    contact.primary_contact === false;
+}
+
+async function findFixtureContact(admin, workspaceId) {
+  const columns = "id, organisation_id, name, email, phone, role_title, authorised, primary_contact, active";
+  const [byEmail, byId] = await Promise.all([
+    admin.from("organisation_contacts").select(columns)
+      .eq("organisation_id", workspaceId).ilike("email", FIXTURE_CONTACT.email),
+    admin.from("organisation_contacts").select(columns).eq("id", FIXTURE_CONTACT.id),
+  ]);
+  if (byEmail.error || byId.error) fail("Fixture contact lookup failed.");
+  const emailRows = byEmail.data ?? [];
+  const idRows = byId.data ?? [];
+  if (emailRows.length > 1 || idRows.length > 1 ||
+      emailRows.length !== idRows.length ||
+      (emailRows.length === 1 &&
+        (!contactMatchesFixture(emailRows[0], workspaceId) ||
+          !contactMatchesFixture(idRows[0], workspaceId)))) {
+    fail("The reserved fixture contact conflicts with existing non-fixture data.");
+  }
+  return emailRows[0] ?? null;
+}
+
+export async function ensureFixtureContact(admin, safetyInputs) {
+  assertModeSafety("contacts-only", safetyInputs);
+  const fixture = FIXTURE_WORKSPACES.find(({ key }) => key === FIXTURE_CONTACT.workspaceKey);
+  const workspace = await findFixtureWorkspace(admin, fixture);
+  if (!workspace) fail("The owned fixture Workspace is missing; contact setup was not performed.");
+
+  const existing = await findFixtureContact(admin, workspace.id);
+  let action = "confirmed";
+  if (!existing) {
+    const result = await admin.from("organisation_contacts").insert({
+      id: FIXTURE_CONTACT.id,
+      organisation_id: workspace.id,
+      name: FIXTURE_CONTACT.name,
+      email: FIXTURE_CONTACT.email,
+      phone: null,
+      role_title: FIXTURE_CONTACT.roleTitle,
+      authorised: true,
+      primary_contact: false,
+      active: true,
+    });
+    if (result.error) fail("The fixture contact could not be created.");
+    action = "created";
+  } else if (!existing.active || !existing.authorised) {
+    const result = await admin.from("organisation_contacts")
+      .update({ active: true, authorised: true })
+      .eq("id", FIXTURE_CONTACT.id)
+      .eq("organisation_id", workspace.id)
+      .eq("email", FIXTURE_CONTACT.email)
+      .eq("name", FIXTURE_CONTACT.name)
+      .eq("role_title", FIXTURE_CONTACT.roleTitle)
+      .eq("primary_contact", false)
+      .is("phone", null)
+      .select("id")
+      .maybeSingle();
+    if (result.error || result.data?.id !== FIXTURE_CONTACT.id) {
+      fail("The owned fixture contact could not be updated.");
+    }
+    action = "updated";
+  }
+  const verified = await findFixtureContact(admin, workspace.id);
+  if (!verified?.active || !verified.authorised) {
+    fail("The active authorised fixture contact could not be verified.");
+  }
+  return { workspaceName: workspace.name, action };
+}
+
 function expectedMembershipFor(userKey, workspaceKey) {
   return WORKSPACE_MEMBERSHIPS.find(
     (membership) =>
@@ -696,7 +832,7 @@ export async function verifyExistingMemberships(
   workspaces,
   { allowMissingManagers = false } = {},
 ) {
-  const userIds = FIXTURE_USERS
+  const userIds = ALL_FIXTURE_USERS
     .map(({ key }) => users.get(key)?.id)
     .filter(Boolean);
   let memberships = [];
@@ -914,7 +1050,7 @@ export async function verifyFixtureState(admin, users, workspaces) {
     .select("user_id, role, active")
     .in(
       "user_id",
-      FIXTURE_USERS.map(({ key }) => users.get(key).id),
+      ALL_FIXTURE_USERS.map(({ key }) => users.get(key).id),
     );
   const roles = checkedData(rolesResult, "Verify fixture platform roles") ?? [];
   if (
@@ -931,7 +1067,7 @@ export async function verifyFixtureState(admin, users, workspaces) {
     .select("user_id, organisation_id, role, active")
     .in(
       "user_id",
-      FIXTURE_USERS.map(({ key }) => users.get(key).id),
+      ALL_FIXTURE_USERS.map(({ key }) => users.get(key).id),
     );
   const memberships = checkedData(membershipResult, "Verify fixture memberships") ?? [];
   if (memberships.length !== WORKSPACE_MEMBERSHIPS.length) {
@@ -960,7 +1096,7 @@ export async function verifyFixtureState(admin, users, workspaces) {
       type: workspace.workspace_type,
     });
     if (
-      membershipCount !== (fixture.key === "company" ? 3 : 2) ||
+      membershipCount !== 3 ||
       workspace.workspace_type !== fixture.workspaceType
     ) {
       fail(`${fixture.name} fixture counts or type did not verify.`);
@@ -969,12 +1105,12 @@ export async function verifyFixtureState(admin, users, workspaces) {
   return counts;
 }
 
-async function setupFixtures(context) {
+async function setupFixtures(context, safetyInputs) {
   const admin = createServiceClient();
   const existingUsers = await listFixtureAuthUsers(admin);
   await verifyExistingPasswords(existingUsers, context.passwords);
 
-  for (const fixture of FIXTURE_USERS) {
+  for (const fixture of ALL_FIXTURE_USERS) {
     const user = existingUsers.get(fixture.key);
     if (!user) continue;
     const result = await admin
@@ -1037,6 +1173,11 @@ async function setupFixtures(context) {
     workspaces.get("company"),
     users.get("member"),
   );
+  await ensureMemberMembership(
+    admin,
+    workspaces.get("project"),
+    users.get("isolated"),
+  );
 
   await ensureConsultantMembership(
   admin,
@@ -1050,15 +1191,17 @@ await ensureConsultantMembership(
   users.get("consultant"),
 );
   const counts = await verifyFixtureState(admin, users, workspaces);
+  const contact = await ensureFixtureContact(admin, safetyInputs);
 
   console.log(`Fixture setup verified for ${context.projectName} (${context.projectRef}).`);
-  console.log("Auth users: 4; invitation emails sent: 0.");
+  console.log(`Auth users: ${ALL_FIXTURE_USERS.length}; invitation emails sent: 0.`);
   console.log(
     `Workspace A: company, ${counts.get("company").activeUsers} active users.`,
   );
   console.log(
     `Workspace B: project, ${counts.get("project").activeUsers} active users.`,
   );
+  console.log(`${contact.workspaceName}: fictional authorised contact ${contact.action}.`);
 }
 
 export function cleanupFixtures() {
@@ -1072,9 +1215,11 @@ async function main(args) {
       ? "cleanup"
       : args.length === 1 && args[0] === "--reset-passwords"
         ? "reset-passwords"
+        : args.length === 1 && args[0] === "--contacts-only"
+          ? "contacts-only"
         : null;
   if (!mode) {
-    fail("Use no arguments for setup, --cleanup, or --reset-passwords.");
+      fail("Use no arguments for setup, --contacts-only, --cleanup, or --reset-passwords.");
   }
 
   const safetyInputs = readSafetyInputs();
@@ -1083,13 +1228,18 @@ async function main(args) {
     cleanupFixtures();
     return;
   }
+  if (mode === "contacts-only") {
+    const contact = await ensureFixtureContact(createServiceClient(), safetyInputs);
+    console.log(`${contact.workspaceName}: fictional authorised contact ${contact.action}.`);
+    return;
+  }
   const passwords = await collectFixturePasswords(process.env);
   try {
     if (mode === "reset-passwords") {
       await resetFixturePasswords(createServiceClient(), passwords, safetyInputs);
       console.log(`Development fixture passwords reset for all ${FIXTURE_USERS.length} owned fixture accounts.`);
     } else {
-      await setupFixtures({ ...context, passwords });
+      await setupFixtures({ ...context, passwords }, safetyInputs);
     }
   } finally {
     passwords.clear();

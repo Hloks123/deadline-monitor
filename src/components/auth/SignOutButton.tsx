@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { clearRememberedWorkspaceId } from "@/lib/selectedWorkspace";
 
 export default function SignOutButton({ onNavigate }: { onNavigate?: () => void }) {
   const [error, setError] = useState("");
@@ -14,6 +15,7 @@ export default function SignOutButton({ onNavigate }: { onNavigate?: () => void 
     setError("");
 
     try {
+      clearRememberedWorkspaceId();
       const { error: signOutError } = await createClient().auth.signOut();
       if (signOutError) {
         setError("We could not sign you out. Please try again.");

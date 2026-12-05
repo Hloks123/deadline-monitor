@@ -26,6 +26,8 @@ export default function WorkspaceShell({
   const [accessState, setAccessState] = useState<
     "checking" | "main_consultant" | "administrator" | "assistant_consultant" | "denied"
   >("checking");
+  const [hasConsultantAssignment, setHasConsultantAssignment] = useState(false);
+  const [displayName, setDisplayName] = useState("Account");
 
   useEffect(() => {
     let active = true;
@@ -33,6 +35,7 @@ export default function WorkspaceShell({
       .then(async (response) => {
         const result = (await response.json()) as {
           status?: string;
+          displayName?: string;
           platformRoles?: string[];
           memberships?: Array<{ role: string }>;
         };
@@ -40,6 +43,16 @@ export default function WorkspaceShell({
           throw new Error("Workspace access could not be verified.");
         }
         if (!active) return;
+        setDisplayName(
+          typeof result.displayName === "string"
+            ? result.displayName.trim() || "Account"
+            : "Account",
+        );
+        setHasConsultantAssignment(
+          result.memberships?.some(
+            (membership) => membership.role === "assistant_consultant",
+          ) ?? false,
+        );
         if (result.platformRoles?.includes("main_consultant")) {
           setAccessState("main_consultant");
         } else if (result.platformRoles?.includes("administrator")) {
@@ -108,6 +121,12 @@ export default function WorkspaceShell({
       )}
       <WorkspaceSidebar
         mobileOpen={mobileNavigationOpen}
+        displayName={displayName}
+        isAdministrator={accessState === "administrator"}
+        showOperationalNavigation={
+          hasConsultantAssignment &&
+          (accessState === "main_consultant" || accessState === "assistant_consultant")
+        }
         canManageSettings={
           accessState === "main_consultant" || accessState === "administrator"
         }
@@ -155,7 +174,8 @@ export default function WorkspaceShell({
             )
           ) : accessState === "administrator" &&
             pathname !== "/settings" &&
-            pathname !== "/account" ? (
+            pathname !== "/account" &&
+            pathname !== "/admin/workspaces" ? (
             <section role="alert" className="m-5 rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
               <h2 className="font-bold">Operational workspace access is not assigned</h2>
               <p className="mt-2">Platform administration does not automatically grant access to client operational data.</p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import useSelectedWorkspace from "./useSelectedWorkspace";
 import {
   ClientNotification,
   ClientRecord,
@@ -58,6 +58,7 @@ export type ClientWorkspaceData = {
   authOrganisationId: string;
   userId: string;
   isSeniorManager: boolean;
+  role?: ClientWorkspaceMemberRole;
   organisation?: ClientWorkspaceOrganisation;
   team: Array<{
     id: string;
@@ -105,10 +106,12 @@ const emptyData: ClientWorkspaceData = {
 };
 
 export default function useClientWorkspaceData() {
-  const searchParams = useSearchParams();
-
-  const selectedWorkspaceId =
-    searchParams.get("workspace")?.trim() ?? "";
+  const {
+    ready: selectionReady,
+    workspaceId: selectedWorkspaceId,
+    confirm: confirmWorkspace,
+    reject: rejectWorkspace,
+  } = useSelectedWorkspace();
 
   const [data, setData] =
     useState<ClientWorkspaceData>(emptyData);
@@ -168,6 +171,9 @@ export default function useClientWorkspaceData() {
           }
 
           if (status === "no_membership") {
+            if (selectedWorkspaceId) {
+              rejectWorkspace(selectedWorkspaceId);
+            }
             throw new Error(
               "You do not have access to the selected Workspace.",
             );
@@ -245,6 +251,8 @@ export default function useClientWorkspaceData() {
 
         ensureClientWorkspaceDemoData();
 
+        confirmWorkspace(context.id);
+
         const team = Array.isArray(result.team)
           ? result.team.flatMap((member) => {
               if (
@@ -279,6 +287,7 @@ export default function useClientWorkspaceData() {
           userId: user.id,
           isSeniorManager:
             organisation.isSeniorManager,
+          role: organisation.role,
           organisation:
             getClientWorkspaceOrganisation(),
           records: parseRecords(
@@ -311,6 +320,10 @@ export default function useClientWorkspaceData() {
       }
     }
 
+    if (!selectionReady) {
+      return;
+    }
+
     void loadWorkspace();
 
     window.addEventListener(
@@ -326,7 +339,12 @@ export default function useClientWorkspaceData() {
         loadLocalData,
       );
     };
-  }, [selectedWorkspaceId]);
+  }, [
+    selectionReady,
+    selectedWorkspaceId,
+    confirmWorkspace,
+    rejectWorkspace,
+  ]);
 
   useEffect(() => {
     const organisationId =

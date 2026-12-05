@@ -110,11 +110,7 @@ export default function UsersAccessPanel() {
       if (usersResponse.ok) {
         setUsers(usersResult.users ?? []);
         setUsersError("");
-        setCanAssignAdministrator(
-          accessResult.platformRoles?.includes("main_consultant") ??
-            usersResult.capabilities?.canAssignAdministrator ??
-            false,
-        );
+        setCanAssignAdministrator(usersResult.capabilities?.canAssignAdministrator === true);
         setActorId(usersResult.capabilities?.actorId ?? "");
       } else {
         setUsers([]);
@@ -314,7 +310,7 @@ export default function UsersAccessPanel() {
           {busy ? "Working…" : "Send Invitation"}
         </button>
         <p className="self-center text-xs text-slate-500">
-          Administrator access is provisioned only through a trusted platform workflow, never from this form.
+          Administrator invitations grant platform access without Workspace operational membership.
         </p>
       </form>
 

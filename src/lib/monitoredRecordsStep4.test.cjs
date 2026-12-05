@@ -504,14 +504,13 @@ test("Phase 3.5 STEP 4: Workspace-scoped detail/new/edit route tests", async (su
   );
 
   await suite.test(
-    "28. Source-text: Manager/Member CRUD NOT broadened to canonical endpoint",
+    "28. Source-text: monitored record access retains operational roles",
     () => {
       const access = fs.readFileSync(
         path.resolve(__dirname, "../lib/monitoredRecords/access.ts"),
         "utf8"
       );
 
-      // Role access should not change - still limited
       assert.ok(
         access.includes("assistant_consultant") || access.includes("client_administrator"),
         "Must preserve current role access model"

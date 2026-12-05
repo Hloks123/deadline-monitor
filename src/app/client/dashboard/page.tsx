@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
+import useWorkspaceHref from "@/components/client/useWorkspaceHref";
 import useClientWorkspaceData from "@/components/client/useClientWorkspaceData";
 import { ClientTaskOccurrence } from "@/lib/clientWorkspace";
 import { calculateStatus, daysUntil } from "@/lib/recordStore";
@@ -34,6 +35,7 @@ function occurrenceTime(item: ClientTaskOccurrence) {
 }
 
 export default function ClientDashboardPage() {
+  const workspaceHref = useWorkspaceHref();
   const { organisation, records, tasks, occurrences, workspaceState } = useClientWorkspaceData();
   const today = localDate();
   const weekEnd = endOfWeek();
@@ -122,7 +124,7 @@ export default function ClientDashboardPage() {
           <h2 id="needs-attention" className="text-lg font-bold text-slate-950">Needs attention</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {attention.map((item) => (
-              <Link key={item.label} href={item.href} className={`cursor-pointer rounded-xl border p-4 transition hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${item.tone}`}>
+              <Link key={item.label} href={workspaceHref(item.href)} className={`cursor-pointer rounded-xl border p-4 transition hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${item.tone}`}>
                 <span className="block text-sm font-semibold text-slate-700">{item.label}</span>
                 <span className={`mt-1 block text-2xl font-bold ${item.color}`}>{item.value}</span>
               </Link>
@@ -133,7 +135,7 @@ export default function ClientDashboardPage() {
         <section aria-labelledby="today-overview" className="space-y-3">
           <div className="flex items-end justify-between gap-3">
             <div><h2 id="today-overview" className="text-lg font-bold text-slate-950">Today</h2><p className="text-sm text-slate-600">Tasks, record actions and confirmations due today.</p></div>
-            <Link href="/client/reports" className="shrink-0 text-sm font-semibold text-teal-800 underline">View reports</Link>
+            <Link href={workspaceHref("/client/reports")} className="shrink-0 text-sm font-semibold text-teal-800 underline">View reports</Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-blue-200 bg-blue-50 p-4"><span className="text-sm font-semibold text-slate-700">Tasks due today</span><strong className="mt-1 block text-2xl text-blue-800">{schedule.filter((item) => !item.key.startsWith("record-") && !["Completed", "completed", "Skipped", "skipped", "Cancelled", "cancelled"].includes(item.status)).length}</strong></div>
@@ -146,7 +148,7 @@ export default function ClientDashboardPage() {
           <h2 id="coming-up" className="text-lg font-bold text-slate-950">Coming up</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {comingUp.map((item) => (
-              <Link key={item.label} href={item.href} className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-teal-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600">
+              <Link key={item.label} href={workspaceHref(item.href)} className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-teal-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600">
                 <span className="text-sm font-semibold text-slate-700">{item.label}</span><strong className={`text-xl ${item.color}`}>{item.value}</strong>
               </Link>
             ))}
@@ -156,14 +158,14 @@ export default function ClientDashboardPage() {
         <section aria-labelledby="todays-schedule" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-1 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div><h2 id="todays-schedule" className="text-lg font-bold text-slate-950">Today&apos;s Schedule</h2><p className="text-sm text-slate-600">Compact view of today&apos;s client-visible work.</p></div>
-            <Link href="/client/reports" className="text-sm font-semibold text-teal-800 underline">Download today&apos;s report</Link>
+            <Link href={workspaceHref("/client/reports")} className="text-sm font-semibold text-teal-800 underline">Download today&apos;s report</Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr>{["Time", "Task / action", "Responsible person", "Related record / tracker", "Priority", "Status"].map((heading) => <th key={heading} scope="col" className="px-4 py-3 font-bold">{heading}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {schedule.map((item) => <tr key={item.key} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">{item.time}</td><td className="px-4 py-3"><Link href={item.href} className="font-semibold text-slate-950 underline decoration-transparent hover:decoration-current">{item.task}</Link></td><td className="px-4 py-3 text-slate-700">{item.responsible}</td><td className="px-4 py-3 text-slate-700">{item.related}</td><td className="px-4 py-3 text-slate-700">{item.priority}</td><td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${item.status.toLowerCase().includes("overdue") || item.status.toLowerCase().includes("expired") ? "border-red-200 bg-red-50 text-red-800" : item.status.toLowerCase().includes("complete") ? "border-emerald-200 bg-emerald-50 text-emerald-800" : item.status.toLowerCase().includes("awaiting") ? "border-violet-200 bg-violet-50 text-violet-800" : "border-blue-200 bg-blue-50 text-blue-800"}`}>{item.status}</span></td>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">{item.time}</td><td className="px-4 py-3"><Link href={workspaceHref(item.href)} className="font-semibold text-slate-950 underline decoration-transparent hover:decoration-current">{item.task}</Link></td><td className="px-4 py-3 text-slate-700">{item.responsible}</td><td className="px-4 py-3 text-slate-700">{item.related}</td><td className="px-4 py-3 text-slate-700">{item.priority}</td><td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${item.status.toLowerCase().includes("overdue") || item.status.toLowerCase().includes("expired") ? "border-red-200 bg-red-50 text-red-800" : item.status.toLowerCase().includes("complete") ? "border-emerald-200 bg-emerald-50 text-emerald-800" : item.status.toLowerCase().includes("awaiting") ? "border-violet-200 bg-violet-50 text-violet-800" : "border-blue-200 bg-blue-50 text-blue-800"}`}>{item.status}</span></td>
                 </tr>)}
                 {schedule.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Nothing is scheduled for today.</td></tr>}
               </tbody>

@@ -15,7 +15,7 @@ import { getWorkspaceUsage } from "@/lib/workspaceCapacity";
 
 export const dynamic = "force-dynamic";
 
-async function getSeniorManagerContext() {
+async function getSeniorManagerContext(request: Request) {
   const supabase = await createClient();
   const access = await getWorkspaceAccess(supabase);
   if (access.status !== "authorized") {
@@ -29,13 +29,14 @@ async function getSeniorManagerContext() {
   const clientMemberships = access.memberships.filter(
     ({ role }) => role === "client_administrator" || role === "client_user",
   );
-  const manager = clientMemberships.find(
-    ({ role }) => role === "client_administrator",
-  );
+  const requestedId = new URL(request.url).searchParams.get("workspace")?.trim() ?? "";
+  const selected = requestedId
+    ? clientMemberships.find(({ organisationId }) => organisationId === requestedId)
+    : clientMemberships.length === 1 ? clientMemberships[0] : undefined;
   if (
     access.memberships.some(({ role }) => role === "assistant_consultant") ||
-    clientMemberships.length !== 1 ||
-    !manager
+    !selected ||
+    selected.role !== "client_administrator"
   ) {
     return {
       response: NextResponse.json(
@@ -44,11 +45,22 @@ async function getSeniorManagerContext() {
       ),
     };
   }
-  return { access, membership: manager, supabase };
+  const { data: organisation, error } = await supabase.from("organisations")
+    .select("id").eq("id", selected.organisationId).eq("status", "active").maybeSingle();
+  if (error) return { response: safeBackendFailure() };
+  if (!organisation) {
+    return {
+      response: NextResponse.json(
+        { error: "Only an active Workspace Manager can access Team / Access." },
+        { status: 403 },
+      ),
+    };
+  }
+  return { access, membership: selected, supabase };
 }
 
 export async function GET(request: Request) {
-  const context = await getSeniorManagerContext();
+  const context = await getSeniorManagerContext(request);
   if ("response" in context) return context.response;
   const admin = createAdminClient();
   if (!admin) return adminServiceUnavailable();
@@ -126,7 +138,7 @@ export async function POST(request: Request) {
     return invalidRequest("Choose an existing active user and Workspace role.");
   }
 
-  const context = await getSeniorManagerContext();
+  const context = await getSeniorManagerContext(request);
   if ("response" in context) return context.response;
   const admin = createAdminClient();
   if (!admin) return adminServiceUnavailable();
@@ -255,7 +267,7 @@ export async function PATCH(request: Request) {
     return invalidRequest("Choose Workspace Manager or Workspace Member.");
   }
 
-  const context = await getSeniorManagerContext();
+  const context = await getSeniorManagerContext(request);
   if ("response" in context) return context.response;
   const admin = createAdminClient();
   if (!admin) return adminServiceUnavailable();

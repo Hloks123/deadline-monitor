@@ -5,9 +5,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "next/navigation";
 import ClientHeader from "./ClientHeader";
 import ClientSidebar from "./ClientSidebar";
+import useSelectedWorkspace from "./useSelectedWorkspace";
 import { resolvePrototypeClientForOrganisation } from "@/lib/clientStore";
 import {
   clearAuthenticatedClientOrganisation,
@@ -26,6 +26,7 @@ type ClientWorkspaceContextState =
   | { status: "error"; message: string }
   | {
       status: "ready";
+      workspaceId: string;
       organisationName: string;
       userName: string;
       jobTitle: string;
@@ -37,10 +38,12 @@ export default function ClientWorkspaceShell({
   title,
   actions,
 }: ClientWorkspaceShellProps) {
-  const searchParams = useSearchParams();
-
-  const selectedWorkspaceId =
-    searchParams.get("workspace")?.trim() ?? "";
+  const {
+    ready: selectionReady,
+    workspaceId: selectedWorkspaceId,
+    confirm: confirmWorkspace,
+    reject: rejectWorkspace,
+  } = useSelectedWorkspace();
 
   const [
     mobileNavigationOpen,
@@ -58,6 +61,10 @@ export default function ClientWorkspaceShell({
   });
 
   useEffect(() => {
+    if (!selectionReady) {
+      return;
+    }
+
     let active = true;
 
     clearAuthenticatedClientOrganisation();
@@ -85,6 +92,13 @@ export default function ClientWorkspaceShell({
           !response.ok ||
           !isClientWorkspaceResponse(result)
         ) {
+          if (
+            response.status === 403 &&
+            selectedWorkspaceId
+          ) {
+            rejectWorkspace(selectedWorkspaceId);
+          }
+
           setContextState({
             status: "error",
             message:
@@ -134,15 +148,17 @@ export default function ClientWorkspaceShell({
           prototypeClient?.id,
         );
 
+        confirmWorkspace(context.id);
+
         setContextState({
           status: "ready",
+          workspaceId: context.id,
           organisationName: context.name,
           userName: context.userName,
           jobTitle:
             result.organisation.jobTitle,
           isSeniorManager:
-            result.organisation
-              .isSeniorManager,
+            result.organisation.role === "client_administrator",
         });
       } catch {
         if (!active) {
@@ -164,7 +180,12 @@ export default function ClientWorkspaceShell({
 
       clearAuthenticatedClientOrganisation();
     };
-  }, [selectedWorkspaceId]);
+  }, [
+    selectionReady,
+    selectedWorkspaceId,
+    confirmWorkspace,
+    rejectWorkspace,
+  ]);
 
   useEffect(() => {
     if (mobileNavigationOpen) {
@@ -243,6 +264,10 @@ export default function ClientWorkspaceShell({
     }
   }
 
+  const contextIsCurrent =
+    contextState.status === "ready" &&
+    contextState.workspaceId === selectedWorkspaceId;
+
   return (
     <div
       className="flex h-[100dvh] overflow-hidden bg-slate-50"
@@ -266,22 +291,22 @@ export default function ClientWorkspaceShell({
           setMobileNavigationOpen(false)
         }
         userName={
-          contextState.status === "ready"
+          contextIsCurrent && contextState.status === "ready"
             ? contextState.userName
             : ""
         }
         organisationName={
-          contextState.status === "ready"
+          contextIsCurrent && contextState.status === "ready"
             ? contextState.organisationName
             : ""
         }
         jobTitle={
-          contextState.status === "ready"
+          contextIsCurrent && contextState.status === "ready"
             ? contextState.jobTitle
             : ""
         }
         isSeniorManager={
-          contextState.status === "ready" &&
+          contextIsCurrent && contextState.status === "ready" &&
           contextState.isSeniorManager
         }
       />
@@ -292,7 +317,8 @@ export default function ClientWorkspaceShell({
       >
         <ClientHeader
           title={title}
-          actions={actions}
+          actions={contextIsCurrent ? actions : undefined}
+          workspaceId={contextIsCurrent ? selectedWorkspaceId : undefined}
           mobileNavigationOpen={
             mobileNavigationOpen
           }
@@ -315,7 +341,7 @@ export default function ClientWorkspaceShell({
           )}
 
           {contextState.status ===
-          "loading" ? (
+          "loading" || (contextState.status === "ready" && !contextIsCurrent) ? (
             <p
               role="status"
               className="p-8 text-slate-600"

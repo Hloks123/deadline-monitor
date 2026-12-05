@@ -11,6 +11,9 @@ type WorkspaceSidebarProps = {
   onNavigate?: () => void;
   mobileOpen?: boolean;
   canManageSettings?: boolean;
+  displayName?: string;
+  isAdministrator?: boolean;
+  showOperationalNavigation?: boolean;
 };
 
 type IconProps = {
@@ -224,6 +227,9 @@ export default function WorkspaceSidebar({
   onNavigate,
   mobileOpen = false,
   canManageSettings = false,
+  displayName = "Account",
+  isAdministrator = false,
+  showOperationalNavigation = false,
 }: WorkspaceSidebarProps) {
   const pathname = usePathname();
 
@@ -276,7 +282,7 @@ export default function WorkspaceSidebar({
               </h2>
 
               <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wider text-teal-400">
-                Workspace
+                {isAdministrator ? "Platform administration" : "Workspace"}
               </p>
 
             </div>
@@ -301,8 +307,9 @@ export default function WorkspaceSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
         <GlobalNavigation onNavigate={onNavigate} />
         <div className="my-3 border-t border-slate-800" />
-      <nav aria-label="Consultant workspace navigation">
+      <nav aria-label={isAdministrator ? "Platform administration navigation" : "Consultant workspace navigation"}>
 
+        {showOperationalNavigation && <>
         <p className="mb-2 cursor-default px-3 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
           Workspace
         </p>
@@ -394,6 +401,7 @@ export default function WorkspaceSidebar({
             </div>
           </>
         )}
+        </>}
 
         {/* ADMINISTRATION */}
         <div className="my-4 border-t border-slate-800" />
@@ -404,6 +412,17 @@ export default function WorkspaceSidebar({
 
         <div className="space-y-0.5">
 
+          {isAdministrator && (
+            <Link
+              href="/admin/workspaces"
+              onClick={onNavigate}
+              aria-current={isActive("/admin/workspaces") ? "page" : undefined}
+              className="flex min-h-[40px] items-center gap-3 rounded-lg border-l-2 border-transparent px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-900 hover:text-white focus:outline-none focus:ring-2 focus:ring-teal-400"
+            >
+              <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center">▤</span>
+              <span>Workspace administration</span>
+            </Link>
+          )}
           {administrationItems
             .filter((item) => item.href !== "/settings" || canManageSettings)
             .map(
@@ -461,17 +480,17 @@ export default function WorkspaceSidebar({
           <div className="flex items-center gap-3">
 
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">
-              HR
+              {isAdministrator ? "A" : "HR"}
             </div>
 
             <div className="min-w-0">
 
               <p className="truncate text-sm font-semibold text-white">
-                Hlokomela Ramaoto
+                {displayName}
               </p>
 
               <p className="mt-0.5 text-xs text-slate-400">
-                Workspace
+                {isAdministrator ? "Platform administration" : "Workspace"}
               </p>
 
             </div>

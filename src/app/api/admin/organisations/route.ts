@@ -68,7 +68,7 @@ export async function GET(request: Request) {
     const organisationIds = organisations.map(({ id }) => id);
     const usageEntries = await Promise.all(
       organisations.map(async (organisation) => {
-        const usageResult = await admin.rpc("get_workspace_usage", {
+        const usageResult = await supabase.rpc("get_workspace_usage", {
           target_organisation_id: organisation.id,
         });
         if (usageResult.error || !usageResult.data || typeof usageResult.data !== "object") {

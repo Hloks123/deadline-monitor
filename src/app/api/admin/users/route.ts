@@ -302,7 +302,7 @@ export async function GET() {
       })),
       capabilities: {
         actorId: auth.access.userId,
-        canAssignAdministrator: isMainConsultant(auth.access),
+        canAssignAdministrator: isMainConsultant(auth.access) || isAdministrator(auth.access),
         canManageAccess: isMainConsultant(auth.access) || isAdministrator(auth.access),
       },
     },

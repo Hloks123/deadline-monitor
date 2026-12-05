@@ -8,6 +8,7 @@ import GlobalNavigation from "@/components/navigation/GlobalNavigation";
 import {
   getWorkspaceNavigationItems,
   isWorkspaceNavigationItemActive,
+  withWorkspaceQuery,
 } from "@/lib/workspaceNavigation";
 
 const legacyNavigation = [
@@ -50,7 +51,7 @@ export default function ClientSidebar({
       <div className="shrink-0 border-b border-slate-800 px-4">
         <div className="flex min-h-[76px] items-center">
           <Link
-            href="/client/dashboard"
+            href={withWorkspaceQuery("/client/dashboard", workspaceId)}
             onClick={onNavigate}
             className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-400"
           >
@@ -194,7 +195,7 @@ export default function ClientSidebar({
                   return (
                     <Link
                       key={item.href}
-                      href={item.href}
+                      href={withWorkspaceQuery(item.href, workspaceId)}
                       onClick={onNavigate}
                       aria-current={
                         active
@@ -223,7 +224,7 @@ export default function ClientSidebar({
 
                 {isSeniorManager && (
                   <Link
-                    href="/client/team"
+                    href={withWorkspaceQuery("/client/team", workspaceId)}
                     onClick={onNavigate}
                     aria-current={
                       pathname ===

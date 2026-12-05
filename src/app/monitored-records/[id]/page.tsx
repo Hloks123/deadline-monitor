@@ -5,15 +5,17 @@ import Link from "next/link";
 import {
   Suspense,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
 import {
   useParams,
+  usePathname,
   useSearchParams,
 } from "next/navigation";
 
-import WorkspaceShell from "@/components/workspace/WorkspaceShell";
+import WorkspaceShell from "@/components/client/MonitoredRecordShell";
 
 import {
   calculateEscalation,
@@ -32,6 +34,7 @@ import {
   resolveWorkspaceParam,
   buildMonitoredRecordsListUrl,
   buildMonitoredRecordEditUrl,
+  buildMonitoredRecordHistoryUrl,
 } from "@/lib/monitoredRecordsUrlBuilder";
 
 function displayDate(
@@ -85,6 +88,7 @@ function Detail({
 }
 
 function RecordDetailContent() {
+  const isClient = usePathname().startsWith("/client/");
   const params =
     useParams();
   const searchParams = useSearchParams();
@@ -92,6 +96,7 @@ function RecordDetailContent() {
   const id =
     String(params.id);
   const workspaceParam = searchParams.get("workspace");
+  const operationVersion = useRef(0);
 
   const [
     record,
@@ -115,9 +120,14 @@ function RecordDetailContent() {
 
   useEffect(() => {
     let active = true;
+    operationVersion.current += 1;
     const frame = window.requestAnimationFrame(() => {
       setLoading(true);
       setLoadError("");
+      setReplacementExpiry("");
+      setReplacementConfirmedBy("");
+      setReplacementError("");
+      setSavingReplacement(false);
       
       void loadOperationalWorkspaces()
         .then((workspaces) => {
@@ -165,13 +175,14 @@ function RecordDetailContent() {
     });
     return () => {
       active = false;
+      operationVersion.current += 1;
       window.cancelAnimationFrame(frame);
     };
   }, [id, workspaceParam]);
 
   async function confirmReplacement(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!record || !replacementExpiry || !replacementConfirmedBy.trim()) {
+    if (!record || record.organisationId !== workspaceParam || !replacementExpiry || !replacementConfirmedBy.trim()) {
       setReplacementError("Enter the replacement expiry date and who confirmed it.");
       return;
     }
@@ -186,6 +197,7 @@ function RecordDetailContent() {
     }
     setSavingReplacement(true);
     setReplacementError("");
+    const operation = operationVersion.current;
     const nextFollowUpDate = new Date(`${replacementExpiry}T00:00:00.000Z`);
     const reminderLeadDays = Math.max(0, ...record.reminderDays);
     nextFollowUpDate.setUTCDate(nextFollowUpDate.getUTCDate() - reminderLeadDays);
@@ -223,19 +235,21 @@ function RecordDetailContent() {
           confirmationMethod: updated.confirmationMethod,
         },
       );
+      if (operation !== operationVersion.current) return;
       setRecord(saved);
       setReplacementExpiry("");
       setReplacementConfirmedBy("");
     } catch (cause: unknown) {
+      if (operation !== operationVersion.current) return;
       setReplacementError(
         cause instanceof Error ? cause.message : "The replacement date could not be saved.",
       );
     } finally {
-      setSavingReplacement(false);
+      if (operation === operationVersion.current) setSavingReplacement(false);
     }
   }
 
-  if (loading) {
+  if (loading || (record && record.organisationId !== workspaceParam && !loadError)) {
     return (
       <WorkspaceShell
         eyebrow="Document Monitoring"
@@ -257,7 +271,7 @@ function RecordDetailContent() {
         <div className="p-8">
           {loadError && <p role="alert" className="mb-4 text-red-700">{loadError}</p>}
           <Link
-            href={buildMonitoredRecordsListUrl(record?.organisationId || "")}
+            href={buildMonitoredRecordsListUrl(workspaceParam || "", isClient)}
             className="font-semibold text-teal-700 hover:text-teal-900"
           >
             ← Back to Monitored Records
@@ -278,7 +292,7 @@ function RecordDetailContent() {
       title={record.name}
       actions={
         <Link
-          href={buildMonitoredRecordEditUrl(record.id, record.organisationId)}
+          href={buildMonitoredRecordEditUrl(record.id, record.organisationId, isClient)}
           className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-600 px-6 font-semibold text-white transition hover:bg-teal-700"
         >
           Edit Record
@@ -439,32 +453,34 @@ function RecordDetailContent() {
           <div className="mt-5 flex flex-wrap gap-3">
 
             <Link
-              href={buildMonitoredRecordEditUrl(record.id, record.organisationId)}
+              href={buildMonitoredRecordEditUrl(record.id, record.organisationId, isClient)}
               className="rounded-xl bg-teal-600 px-6 py-3 font-semibold text-white hover:bg-teal-700"
             >
               Edit Record
             </Link>
 
-            <Link
+            {!isClient && <Link
               href={`/reminders?record=${encodeURIComponent(
                 record.id
               )}&action=review`}
               className="rounded-xl bg-slate-950 px-6 py-3 font-semibold text-white hover:bg-slate-800"
             >
               Review Reminder
-            </Link>
+            </Link>}
 
-            <Link
+            {!isClient && <Link
               href={`/reminders?record=${encodeURIComponent(
                 record.id
               )}&action=follow-up`}
               className="rounded-xl border border-teal-600 px-6 py-3 font-semibold text-teal-700 hover:bg-teal-50"
             >
               Follow Up
-            </Link>
+            </Link>}
 
             <Link
-              href={`/audit-history?record=${encodeURIComponent(record.id)}&organisation=${encodeURIComponent(record.organisationId)}`}
+              href={isClient
+                ? buildMonitoredRecordHistoryUrl(record.organisationId, record.id, true)
+                : `/audit-history?record=${encodeURIComponent(record.id)}&organisation=${encodeURIComponent(record.organisationId)}`}
               className="rounded-xl border border-slate-300 px-6 py-3 font-semibold text-slate-700 hover:bg-slate-50"
             >
               View Audit History

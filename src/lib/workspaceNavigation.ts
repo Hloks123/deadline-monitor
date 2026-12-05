@@ -25,6 +25,16 @@ const WORKSPACE_NAVIGATION_LABELS = [
   "Audit History",
 ] as const;
 
+export function withWorkspaceQuery(
+  path: string,
+  workspaceId?: string,
+): string {
+  const id = workspaceId?.trim();
+  if (!id) return path;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}workspace=${encodeURIComponent(id)}`;
+}
+
 function getClientWorkspaceItems(
   workspaceId?: string,
 ): WorkspaceNavigationItem[] {
@@ -33,13 +43,21 @@ function getClientWorkspaceItems(
     : "";
 
   return [
-    { label: "Overview", href: "/client/dashboard", icon: "▦" },
+    {
+      label: "Overview",
+      href: `/client/dashboard${workspaceQuery}`,
+      icon: "▦",
+    },
     {
       label: "Monitored Records",
       href: `/client/records${workspaceQuery}`,
       icon: "▤",
     },
-    { label: "Work / Tasks", href: "/client/work", icon: "☷" },
+    {
+      label: "Work / Tasks",
+      href: `/client/work${workspaceQuery}`,
+      icon: "☷",
+    },
     { label: "Documents", href: null, icon: "📄" },
     { label: "Reports", href: `/client/reports${workspaceQuery}`, icon: "▥" },
     { label: "Audit History", href: `/client/audit-history${workspaceQuery}`, icon: "📋" },

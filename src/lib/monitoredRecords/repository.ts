@@ -310,6 +310,19 @@ export async function loadAccessibleOrganisations(): Promise<MonitoredOrganisati
   return result.organisations;
 }
 
+export async function loadWorkspaceRecordOrganisation(workspaceId: string): Promise<MonitoredOrganisation[]> {
+  if (!workspaceId) throw new Error("Workspace ID is required.");
+  const response = await fetch(
+    `${apiPath(workspaceId)}/contacts`,
+    { cache: "no-store" },
+  );
+  const result = await assertResponse<{ organisation: MonitoredOrganisation }>(response);
+  if (result.organisation.id !== workspaceId) {
+    throw new Error("The server returned a different Workspace.");
+  }
+  return [result.organisation];
+}
+
 export async function loadOperationalWorkspaces(): Promise<OperationalWorkspace[]> {
   const response = await fetch("/api/workspaces", { cache: "no-store" });
   if (response.status === 401) {
@@ -439,7 +452,7 @@ export async function createOperationalMonitoredRecord(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(createPayload(input)),
       cache: "no-store",
     },
   );

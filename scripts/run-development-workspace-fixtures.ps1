@@ -49,6 +49,12 @@ $password = $null
 
 try {
     Write-Host 'The existing fixture development-project safety gate remains authoritative.'
+    if ($Acceptance) {
+        & node '--env-file=.env.local' 'scripts\test-phase-3-2-workspace-acceptance.mjs' '--preflight'
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Acceptance preflight failed; no fixture passwords were requested.'
+        }
+    }
     foreach ($fixture in $fixtures) {
         while ($true) {
             $securePassword = Read-Host "Enter $(if ($ResetPasswords) { 'new ' })password for $($fixture.Label)" -AsSecureString

@@ -33,11 +33,12 @@ export function resolveWorkspaceParam(
 /**
  * Build a URL for the monitored records list with workspace context.
  */
-export function buildMonitoredRecordsListUrl(workspaceId: string): string {
+export function buildMonitoredRecordsListUrl(workspaceId: string, client = false): string {
+  const base = client ? "/client/records" : "/monitored-records";
   if (!workspaceId) {
-    return "/monitored-records";
+    return base;
   }
-  return `/monitored-records?workspace=${encodeURIComponent(workspaceId)}`;
+  return `${base}?workspace=${encodeURIComponent(workspaceId)}`;
 }
 
 /**
@@ -46,8 +47,9 @@ export function buildMonitoredRecordsListUrl(workspaceId: string): string {
 export function buildMonitoredRecordDetailUrl(
   recordId: string,
   workspaceId?: string,
+  client = false,
 ): string {
-  const base = `/monitored-records/${encodeURIComponent(recordId)}`;
+  const base = `${client ? "/client/records" : "/monitored-records"}/${encodeURIComponent(recordId)}`;
   if (workspaceId) {
     return `${base}?workspace=${encodeURIComponent(workspaceId)}`;
   }
@@ -57,8 +59,8 @@ export function buildMonitoredRecordDetailUrl(
 /**
  * Build a URL for creating a new record with workspace context.
  */
-export function buildMonitoredRecordCreateUrl(workspaceId?: string): string {
-  const base = "/monitored-records/new";
+export function buildMonitoredRecordCreateUrl(workspaceId?: string, client = false): string {
+  const base = client ? "/client/records/new" : "/monitored-records/new";
   if (workspaceId) {
     return `${base}?workspace=${encodeURIComponent(workspaceId)}`;
   }
@@ -71,8 +73,9 @@ export function buildMonitoredRecordCreateUrl(workspaceId?: string): string {
 export function buildMonitoredRecordEditUrl(
   recordId: string,
   workspaceId?: string,
+  client = false,
 ): string {
-  const base = `/monitored-records/${encodeURIComponent(recordId)}/edit`;
+  const base = `${client ? "/client/records" : "/monitored-records"}/${encodeURIComponent(recordId)}/edit`;
   if (workspaceId) {
     return `${base}?workspace=${encodeURIComponent(workspaceId)}`;
   }
@@ -85,9 +88,10 @@ export function buildMonitoredRecordEditUrl(
 export function buildMonitoredRecordHistoryUrl(
   workspaceId: string,
   recordId: string,
+  client = false,
 ): string {
   if (!workspaceId || !recordId) {
     throw new Error("Workspace ID and Record ID are required for history URL.");
   }
-  return `/monitored-records/${encodeURIComponent(recordId)}/history?workspace=${encodeURIComponent(workspaceId)}`;
+  return `${client ? "/client/records" : "/monitored-records"}/${encodeURIComponent(recordId)}/history?workspace=${encodeURIComponent(workspaceId)}`;
 }

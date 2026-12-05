@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
+import useSelectedWorkspace from "@/components/client/useSelectedWorkspace";
 import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
 
 type Member = {
@@ -17,6 +18,15 @@ type Member = {
 const fieldClass = "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900";
 
 export default function ClientTeamPage() {
+  const { workspaceId } = useSelectedWorkspace();
+  return (
+    <ClientWorkspaceShell title="Team / Access">
+      {workspaceId && <ClientTeamContent key={workspaceId} workspaceId={workspaceId} />}
+    </ClientWorkspaceShell>
+  );
+}
+
+function ClientTeamContent({ workspaceId }: { workspaceId: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Array<{ id: string; name: string; email: string }>>([]);
@@ -30,7 +40,7 @@ export default function ClientTeamPage() {
   const loadMembers = useCallback(async (query = "") => {
     try {
       const response = await fetch(
-        `/api/client/team${query ? `?search=${encodeURIComponent(query)}` : ""}`,
+        `/api/client/team?workspace=${encodeURIComponent(workspaceId)}${query ? `&search=${encodeURIComponent(query)}` : ""}`,
         { cache: "no-store" },
       );
       const result: unknown = await response.json();
@@ -55,7 +65,7 @@ export default function ClientTeamPage() {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Company users could not be loaded.");
     }
-  }, []);
+  }, [workspaceId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadMembers(), 0);
@@ -79,7 +89,7 @@ export default function ClientTeamPage() {
     setError("");
     setSuccess("");
     try {
-      const response = await fetch("/api/client/team", {
+      const response = await fetch(`/api/client/team?workspace=${encodeURIComponent(workspaceId)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -107,7 +117,7 @@ export default function ClientTeamPage() {
     setError("");
     setSuccess("");
     try {
-      const response = await fetch("/api/client/team", {
+      const response = await fetch(`/api/client/team?workspace=${encodeURIComponent(workspaceId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: member.id, role }),
@@ -126,7 +136,7 @@ export default function ClientTeamPage() {
     setError("");
     setSuccess("");
     try {
-      const response = await fetch("/api/client/team", {
+      const response = await fetch(`/api/client/team?workspace=${encodeURIComponent(workspaceId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: member.id, active: false }),
@@ -145,7 +155,7 @@ export default function ClientTeamPage() {
     setError("");
     setSuccess("");
     try {
-      const response = await fetch("/api/client/team", {
+      const response = await fetch(`/api/client/team?workspace=${encodeURIComponent(workspaceId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId: member.id, active: true }),
@@ -161,7 +171,6 @@ export default function ClientTeamPage() {
   }
 
   return (
-    <ClientWorkspaceShell title="Team / Access">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-2xl font-bold text-slate-950">Team / Access</h2>
@@ -310,7 +319,6 @@ export default function ClientTeamPage() {
           {members.length === 0 && !error && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-slate-600">No company users were found.</p>}
         </section>
       </div>
-    </ClientWorkspaceShell>
   );
 }
 

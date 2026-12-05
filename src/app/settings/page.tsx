@@ -156,6 +156,7 @@ function replaceVariables(
 ========================================================= */
 
 export default function SettingsPage() {
+  const [settingsMode, setSettingsMode] = useState<"checking" | "administrator" | "consultant" | "unavailable">("checking");
   const [
     settings,
     setSettings,
@@ -217,10 +218,27 @@ export default function SettingsPage() {
   ======================================================= */
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      setSettings(getSettings());
-    });
-    return () => window.cancelAnimationFrame(frame);
+    let active = true;
+    void fetch("/api/auth/workspace", { cache: "no-store" })
+      .then(async (response) => {
+        const result: unknown = await response.json();
+        if (!response.ok || !result || typeof result !== "object" ||
+            !("status" in result) || result.status !== "authorized" ||
+            !("platformRoles" in result) || !Array.isArray(result.platformRoles)) {
+          throw new Error("Settings access could not be verified.");
+        }
+        if (!active) return;
+        if (result.platformRoles.includes("main_consultant")) {
+          setSettings(getSettings());
+          setSettingsMode("consultant");
+        } else if (result.platformRoles.includes("administrator")) {
+          setSettingsMode("administrator");
+        } else {
+          setSettingsMode("unavailable");
+        }
+      })
+      .catch(() => { if (active) setSettingsMode("unavailable"); });
+    return () => { active = false; };
   }, []);
 
   /* =======================================================
@@ -846,6 +864,25 @@ export default function SettingsPage() {
           false,
       },
     ];
+
+  if (settingsMode !== "consultant") {
+    return (
+      <WorkspaceShell eyebrow="Administration" title="Settings">
+        <div className="space-y-5 p-5 lg:p-7">
+          {settingsMode === "checking" ? <p role="status">Verifying settings access...</p>
+            : settingsMode === "unavailable" ? <p role="alert">Settings access could not be verified.</p>
+              : <>
+                  <Accordion title="Users & Access" description="Invite users and manage Workspace access." defaultOpen>
+                    <UsersAccessPanel />
+                  </Accordion>
+                  <Accordion title="Account & Security" description="Update your own profile and password.">
+                    <AccountSecurityPanel />
+                  </Accordion>
+                </>}
+        </div>
+      </WorkspaceShell>
+    );
+  }
 
   return (
     <WorkspaceShell

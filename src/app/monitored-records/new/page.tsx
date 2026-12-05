@@ -5,12 +5,13 @@ import {
   Suspense,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import WorkspaceShell from "@/components/workspace/WorkspaceShell";
+import WorkspaceShell from "@/components/client/MonitoredRecordShell";
 
 import {
   calculateEscalation,
@@ -22,6 +23,7 @@ import {
 import {
   createOperationalMonitoredRecord,
   loadAccessibleOrganisations,
+  loadWorkspaceRecordOrganisation,
   loadOperationalWorkspaces,
   type MonitoredOrganisation,
 } from "@/lib/monitoredRecords/repository";
@@ -39,10 +41,31 @@ const categoryOneOptions = Object.keys(
   categoryOptions
 ) as CategoryOne[];
 
+const initialForm = {
+  name: "",
+  organisationId: "",
+  organisation: "",
+  category: "Company Documents" as CategoryOne,
+  category2: categoryOptions["Company Documents"][0],
+  issueDate: "",
+  expiryDate: "",
+  risk: "Low" as MonitoredRecord["risk"],
+  contactId: "",
+  contact: "",
+  contactEmail: "",
+  followUp: "",
+  confirmedBy: "",
+  confirmationMethod: "Email",
+  dataSource: "Client-approved starting register",
+  reminderDays: [60, 30, 14, 7, 0],
+};
+
 function NewRecordContent() {
   const router = useRouter();
+  const isClient = usePathname().startsWith("/client/");
   const searchParams = useSearchParams();
   const workspaceParam = searchParams.get("workspace");
+  const operationVersion = useRef(0);
 
   const [saving, setSaving] =
     useState(false);
@@ -53,22 +76,44 @@ function NewRecordContent() {
   const [loadingOrganisations, setLoadingOrganisations] = useState(true);
   const [workspaceState, setWorkspaceState] = useState<{ status: "missing" | "unavailable" | "authorised"; workspaceId?: string }>({ status: "missing" });
 
+  const [form, setForm] = useState(initialForm);
+
   useEffect(() => {
     let active = true;
+    operationVersion.current += 1;
     void Promise.all([
       loadOperationalWorkspaces(),
-      loadAccessibleOrganisations(),
+      isClient && workspaceParam
+        ? loadWorkspaceRecordOrganisation(workspaceParam)
+        : isClient ? Promise.resolve([]) : loadAccessibleOrganisations(),
     ])
       .then(([workspaces, organisations]) => {
         if (active) {
+          setSaving(false);
+          setError("");
           const authorisedIds = new Set(workspaces.map((w) => w.id));
           const state = resolveWorkspaceParam(workspaceParam, authorisedIds);
           setWorkspaceState(state);
           setClients(organisations);
+          if (isClient && state.status === "authorised") {
+            const organisation = organisations.find((item) => item.id === state.workspaceId);
+            const contact = organisation?.contacts.find((item) => item.primary_contact && item.authorised)
+              || organisation?.contacts.find((item) => item.authorised);
+            setForm((current) => ({
+              ...(current.organisationId === state.workspaceId ? current : initialForm),
+              organisationId: organisation?.id || "",
+              organisation: organisation?.name || "",
+              contactId: contact?.id || "",
+              contact: contact?.name || "",
+              contactEmail: contact?.email || "",
+              confirmedBy: contact?.name || "",
+            }));
+          }
         }
       })
       .catch((cause: unknown) => {
         if (active) {
+          setSaving(false);
           setError(cause instanceof Error ? cause.message : "Could not load workspaces.");
         }
       })
@@ -79,47 +124,9 @@ function NewRecordContent() {
       });
     return () => {
       active = false;
+      operationVersion.current += 1;
     };
-  }, [workspaceParam]);
-
-  const [form, setForm] = useState({
-    name: "",
-
-    organisationId: "",
-    organisation: "",
-
-    category:
-      "Company Documents" as CategoryOne,
-
-    category2:
-      categoryOptions[
-        "Company Documents"
-      ][0],
-
-    issueDate: "",
-    expiryDate: "",
-
-    risk:
-      "Low" as MonitoredRecord["risk"],
-
-    contactId: "",
-    contact: "",
-    contactEmail: "",
-
-    followUp: "",
-    confirmedBy: "",
-    confirmationMethod: "Email",
-    dataSource:
-      "Client-approved starting register",
-
-    reminderDays: [
-      60,
-      30,
-      14,
-      7,
-      0,
-    ],
-  });
+  }, [workspaceParam, isClient]);
 
   const contacts = useMemo(
     () => clients.find((client) => client.id === form.organisationId)
@@ -238,7 +245,7 @@ function NewRecordContent() {
   ) {
     event.preventDefault();
 
-    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId) {
+    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId || workspaceState.workspaceId !== workspaceParam) {
       setError("Workspace is not available or you do not have access.");
       return;
     }
@@ -275,6 +282,7 @@ function NewRecordContent() {
 
     setSaving(true);
     setError("");
+    const operation = operationVersion.current;
     try {
       const initialStatus:
         MonitoredRecord["status"] =
@@ -304,17 +312,27 @@ function NewRecordContent() {
         workspaceState.workspaceId,
         record,
       );
+      if (operation !== operationVersion.current) return;
       router.push(
-        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId)
+        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId, isClient)
       );
 
       router.refresh();
     } catch (cause: unknown) {
+      if (operation !== operationVersion.current) return;
       setSaving(false);
       setError(
         cause instanceof Error ? cause.message : "The record could not be created."
       );
     }
+  }
+
+  if (workspaceState.status === "authorised" && workspaceState.workspaceId !== workspaceParam) {
+    return (
+      <WorkspaceShell eyebrow="Document Monitoring" title="Add Monitored Record">
+        <p role={error ? "alert" : "status"} className="p-8">{error || "Loading the selected Workspace..."}</p>
+      </WorkspaceShell>
+    );
   }
 
   return (
@@ -382,6 +400,7 @@ function NewRecordContent() {
 
                 <select
                   required
+                  disabled={isClient}
                   value={
                     form.organisationId
                   }
@@ -658,7 +677,7 @@ function NewRecordContent() {
               type="button"
               onClick={() =>
                 router.push(
-                  buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")
+                  buildMonitoredRecordsListUrl(workspaceState.workspaceId || "", isClient)
                 )
               }
               className="rounded-xl border border-slate-300 px-6 py-3 font-semibold"
@@ -668,7 +687,7 @@ function NewRecordContent() {
 
             <button
               type="submit"
-              disabled={saving || workspaceState.status !== "authorised"}
+              disabled={saving || workspaceState.status !== "authorised" || workspaceState.workspaceId !== workspaceParam}
               className="rounded-xl bg-teal-600 px-7 py-3 font-semibold text-white disabled:opacity-60"
             >
               {saving

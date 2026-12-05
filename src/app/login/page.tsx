@@ -9,6 +9,8 @@ export const metadata: Metadata = {
 };
 
 const errorMessages: Record<string, string> = {
+  "invalid-credentials": "Invalid email or password. Please try again.",
+  "missing-credentials": "Enter your email address and password.",
   inactive: "Your account is inactive.",
   "no-access":
     "Your account does not currently have access to an organisation. Contact consultant1@compimento.co.za.",

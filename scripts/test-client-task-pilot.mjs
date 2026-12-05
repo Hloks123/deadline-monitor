@@ -9,7 +9,7 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const appUrl = process.env.CLIENT_TASK_PILOT_APP_URL || "http://localhost:3101";
+const appUrl = process.env.CLIENT_TASK_PILOT_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
 function assertLoopback(rawUrl, label) {
   let url;

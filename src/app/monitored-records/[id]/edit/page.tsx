@@ -4,16 +4,18 @@ import {
   FormEvent,
   Suspense,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
 import {
   useParams,
+  usePathname,
   useRouter,
   useSearchParams,
 } from "next/navigation";
 
-import WorkspaceShell from "@/components/workspace/WorkspaceShell";
+import WorkspaceShell from "@/components/client/MonitoredRecordShell";
 
 import {
   categoryOptions,
@@ -24,6 +26,7 @@ import {
   getOperationalMonitoredRecord,
   updateOperationalMonitoredRecord,
   loadAccessibleOrganisations,
+  loadWorkspaceRecordOrganisation,
   loadOperationalWorkspaces,
   type MonitoredOrganisation,
   type MonitoredRecordEntity,
@@ -43,11 +46,13 @@ const categoryOneOptions = Object.keys(
 
 function EditRecordContent() {
   const params = useParams();
+  const isClient = usePathname().startsWith("/client/");
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const id = String(params.id);
   const workspaceParam = searchParams.get("workspace");
+  const operationVersion = useRef(0);
 
   const [originalRecord, setOriginalRecord] =
     useState<MonitoredRecordEntity | null>(null);
@@ -67,10 +72,15 @@ function EditRecordContent() {
 
   useEffect(() => {
     let active = true;
+    operationVersion.current += 1;
     const frame = window.requestAnimationFrame(() => {
+      setSaving(false);
+      setError("");
       void Promise.all([
         loadOperationalWorkspaces(),
-        loadAccessibleOrganisations(),
+        isClient && workspaceParam
+          ? loadWorkspaceRecordOrganisation(workspaceParam)
+          : isClient ? Promise.resolve([]) : loadAccessibleOrganisations(),
       ])
         .then(([workspaces, organisations]) => {
           if (!active) return;
@@ -105,9 +115,10 @@ function EditRecordContent() {
     });
     return () => {
       active = false;
+      operationVersion.current += 1;
       window.cancelAnimationFrame(frame);
     };
-  }, [id, workspaceParam]);
+  }, [id, workspaceParam, isClient]);
 
   const contacts = (() => {
     if (!form?.organisation) {
@@ -209,11 +220,11 @@ function EditRecordContent() {
   function handleCancel() {
     if (originalRecord && workspaceState.status === "authorised" && workspaceState.workspaceId) {
       router.replace(
-        buildMonitoredRecordDetailUrl(id, workspaceState.workspaceId)
+        buildMonitoredRecordDetailUrl(id, workspaceState.workspaceId, isClient)
       );
     } else {
       router.replace(
-        buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")
+        buildMonitoredRecordsListUrl(workspaceState.workspaceId || "", isClient)
       );
     }
   }
@@ -227,7 +238,7 @@ function EditRecordContent() {
   ) {
     event.preventDefault();
 
-    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId) {
+    if (workspaceState.status !== "authorised" || !workspaceState.workspaceId || workspaceState.workspaceId !== workspaceParam) {
       setError("Workspace is not available or you do not have access.");
       return;
     }
@@ -323,6 +334,7 @@ function EditRecordContent() {
 
     setSaving(true);
     setError("");
+    const operation = operationVersion.current;
 
     try {
       const saved = await updateOperationalMonitoredRecord(
@@ -343,12 +355,14 @@ function EditRecordContent() {
         },
       );
 
+      if (operation !== operationVersion.current) return;
       router.replace(
-        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId)
+        buildMonitoredRecordDetailUrl(saved.id, workspaceState.workspaceId, isClient)
       );
 
       router.refresh();
     } catch (cause: unknown) {
+      if (operation !== operationVersion.current) return;
       setSaving(false);
       setError(
         cause instanceof Error ? cause.message : "The record could not be saved."
@@ -356,7 +370,7 @@ function EditRecordContent() {
     }
   }
 
-  if (!form) {
+  if (!form || workspaceState.workspaceId !== workspaceParam || form.organisationId !== workspaceParam) {
     return (
       <WorkspaceShell
         eyebrow="Document Monitoring"
@@ -383,7 +397,7 @@ function EditRecordContent() {
               : "Workspace is not available or you do not have access."}
           </p>
           <a
-            href={buildMonitoredRecordsListUrl(workspaceState.workspaceId || "")}
+            href={buildMonitoredRecordsListUrl(workspaceState.workspaceId || "", isClient)}
             className="font-semibold text-teal-700 hover:text-teal-900"
           >
             ← Back to Monitored Records

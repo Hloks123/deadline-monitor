@@ -2,76 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-
-type WorkspaceResponse = {
-  status?: string;
-  destination?: string;
-};
+import { useState } from "react";
 
 export default function LoginForm({ initialError = "" }: { initialError?: string }) {
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(initialError);
-  const [pending, setPending] = useState(false);
-  const router = useRouter();
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-
-    setPending(true);
-    setError("");
-    const formData = new FormData(event.currentTarget);
-    const email = String(formData.get("email") ?? "").trim();
-    const password = String(formData.get("password") ?? "");
-    const supabase = createClient();
-
-    try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (signInError) {
-        setError("Invalid email or password.");
-        return;
-      }
-
-      const response = await fetch("/api/auth/workspace", {
-        cache: "no-store",
-      });
-      const result: WorkspaceResponse = await response.json();
-
-      if (!response.ok || !result.destination) {
-        const { error: signOutError } = await supabase.auth.signOut();
-        const accessMessages: Record<string, string> = {
-          profile_inactive: "Your account is inactive.",
-          profile_missing:
-            "Your account does not currently have organisation access. Contact consultant1@compimento.co.za.",
-          no_membership:
-            "Your account does not currently have access to an organisation. Contact consultant1@compimento.co.za.",
-          unavailable:
-            "We could not verify your account access. Please try again.",
-        };
-        setError(
-          signOutError
-            ? "We could not complete account verification. Please try again."
-            : accessMessages[result.status ?? ""] ??
-                "Your account does not currently have access to an organisation. Contact consultant1@compimento.co.za.",
-        );
-        return;
-      }
-
-      router.replace(result.destination);
-      router.refresh();
-    } catch {
-      setError("We could not complete sign in. Please try again.");
-    } finally {
-      setPending(false);
-    }
-  }
+  const error = initialError;
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -124,7 +59,8 @@ export default function LoginForm({ initialError = "" }: { initialError?: string
 
             {/* LOGIN FORM */}
             <form
-              onSubmit={handleSubmit}
+              action="/api/auth/login"
+              method="post"
               className="mt-10 space-y-6"
             >
               {/* EMAIL */}
@@ -211,10 +147,9 @@ export default function LoginForm({ initialError = "" }: { initialError?: string
               {/* SIGN IN */}
               <button
                 type="submit"
-                disabled={pending}
                 className="w-full cursor-pointer rounded-xl bg-teal-700 px-6 py-4 font-semibold text-white shadow-sm transition hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {pending ? "Signing In…" : "Sign In"}
+                Sign In
               </button>
 
               {error && (

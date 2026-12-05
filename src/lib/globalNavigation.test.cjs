@@ -155,7 +155,7 @@ test("unavailable items are non-interactive and active links expose aria-current
 });
 
 test("existing consultant and client workspace links remain separate and reachable", () => {
-  const consultant = renderToStaticMarkup(React.createElement(WorkspaceSidebar, { canManageSettings: true }));
+  const consultant = renderToStaticMarkup(React.createElement(WorkspaceSidebar, { canManageSettings: true, showOperationalNavigation: true }));
   for (const href of ["/clients", "/monitored-records", "/work", "/reports", "/audit-history"]) {
     assert.ok(consultant.includes(`href="${href}"`), href);
   }
@@ -171,6 +171,159 @@ test("existing consultant and client workspace links remain separate and reachab
     userName: "Fixture", jobTitle: "", isSeniorManager: false,
   }));
   assert.ok(!memberHtml.includes('href="/client/team"'));
+});
+
+test("Administrator sidebar exposes platform destinations without consultant operations", () => {
+  const html = renderToStaticMarkup(React.createElement(WorkspaceSidebar, {
+    canManageSettings: true, isAdministrator: true, showOperationalNavigation: false,
+    displayName: "Administrator profile",
+  }));
+  assert.match(html, /Platform administration/);
+  assert.match(html, /Administrator profile/);
+  for (const href of ["/settings", "/account", "/admin/workspaces"]) assert.ok(html.includes(`href="${href}"`), href);
+  for (const href of ["/clients", "/monitored-records", "/work", "/reports", "/audit-history"]) {
+    assert.ok(!html.includes(`href="${href}"`), href);
+  }
+  const global = renderToStaticMarkup(React.createElement(GlobalNavigationLinks, {
+    access: administrator, pathname: "/dashboard",
+  }));
+  for (const href of ["/dashboard", "/workspaces", "/settings", "/account"]) {
+    assert.ok(global.includes(`href="${href}"`), href);
+  }
+});
+
+test("Manager and Member client sidebars render their authenticated profile names", () => {
+  for (const [userName, isSeniorManager] of [
+    ["Manager profile", true],
+    ["Member profile", false],
+  ]) {
+    const html = renderToStaticMarkup(React.createElement(ClientSidebar, {
+      userName,
+      organisationName: "Test Workspace",
+      jobTitle: "",
+      isSeniorManager,
+    }));
+    assert.ok(html.includes(userName));
+  }
+});
+
+test("authenticated Workspace access response includes the profile display name", async () => {
+  const load = Module._load;
+  const apiPath = path.resolve(__dirname, "../app/api/auth/workspace/route.ts");
+  Module._load = function (request, parent, isMain) {
+    if (request === "next/server") {
+      return { NextResponse: { json: (body, init) => Response.json(body, init) } };
+    }
+    if (request === "@/lib/auth/workspace") {
+      return {
+        getWorkspaceAccess: async () => ({
+          status: "authorized",
+          displayName: "Administrator profile",
+          platformRoles: ["administrator"],
+          memberships: [],
+        }),
+        getWorkspacePath: () => "/settings",
+      };
+    }
+    if (request === "@/lib/supabase/server") {
+      return { createClient: async () => ({}) };
+    }
+    return load.call(this, request, parent, isMain);
+  };
+  try {
+    delete require.cache[apiPath];
+    const response = await require(apiPath).GET();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).displayName, "Administrator profile");
+  } finally {
+    Module._load = load;
+    delete require.cache[apiPath];
+  }
+});
+
+test("Administrator user-list API exposes Administrator assignment capability", async () => {
+  const load = Module._load;
+  const apiPath = path.resolve(__dirname, "../app/api/admin/users/route.ts");
+  Module._load = function (request, parent, isMain) {
+    if (request === "server-only") return {};
+    if (request === "next/server") return { NextResponse: { json: (body, init) => Response.json(body, init) } };
+    if (request === "@/lib/admin/authorization") return {
+      requirePlatformRole: async () => ({ access: { userId: "admin", platformRoles: ["administrator"] } }),
+      isAdministrator: (access) => access.platformRoles.includes("administrator"),
+      isMainConsultant: (access) => access.platformRoles.includes("main_consultant"),
+    };
+    if (request === "@/lib/supabase/admin") return {
+      createAdminClient: () => ({
+        from() {
+          const query = {
+            select: () => query, order: () => query,
+            then: (resolve, reject) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+          };
+          return query;
+        },
+      }),
+    };
+    if (request === "@/lib/admin/audit") return {};
+    return load.call(this, request, parent, isMain);
+  };
+  try {
+    delete require.cache[apiPath];
+    const response = await require(apiPath).GET();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).capabilities.canAssignAdministrator, true);
+  } finally {
+    Module._load = load;
+    delete require.cache[apiPath];
+  }
+});
+
+test("Administrator Workspace directory reads usage with the authenticated client", async () => {
+  const load = Module._load;
+  const apiPath = path.resolve(__dirname, "../app/api/admin/organisations/route.ts");
+  let usageCalls = 0;
+  Module._load = function (request, parent, isMain) {
+    if (request === "server-only") return {};
+    if (request === "next/server") return { NextResponse: { json: (body, init) => Response.json(body, init) } };
+    if (request === "@/lib/auth/workspace") return {
+      getWorkspaceAccess: async () => ({ status: "authorized", platformRoles: ["administrator"], memberships: [] }),
+    };
+    if (request === "@/lib/supabase/server") return {
+      createClient: async () => ({
+        rpc: async (_name, args) => {
+          usageCalls++;
+          assert.equal(args.target_organisation_id, "workspace");
+          return { data: { activeUsers: 2, limit: 5, unlimited: false, remaining: 3, overLimit: false }, error: null };
+        },
+      }),
+    };
+    if (request === "@/lib/supabase/admin") return {
+      createAdminClient: () => ({
+        rpc() { throw new Error("Usage must not use service-role identity"); },
+        from(table) {
+          const query = {
+            select: () => query, order: () => query, in: () => query, eq: () => query,
+            then: (resolve, reject) => Promise.resolve({
+              data: table === "organisations" ? [{ id: "workspace", name: "Workspace" }] : [],
+              error: null,
+            }).then(resolve, reject),
+          };
+          return query;
+        },
+      }),
+    };
+    if (request === "@/lib/admin/authorization" || request === "@/lib/admin/audit") return {};
+    return load.call(this, request, parent, isMain);
+  };
+  try {
+    delete require.cache[apiPath];
+    const response = await require(apiPath).GET(new Request("http://localhost/api/admin/organisations?includeInactive=true"));
+    assert.equal(response.status, 200);
+    assert.equal(usageCalls, 1);
+    assert.equal((await response.json()).organisations[0].usage.activeUsers, 2);
+  } finally {
+    Module._load = load;
+    delete require.cache[apiPath];
+  }
 });
 
 test("Workspaces mobile drawer traps focus, closes on Escape and makes content inert", () => {

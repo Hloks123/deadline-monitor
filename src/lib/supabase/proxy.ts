@@ -36,6 +36,8 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
   const isClientRoute = pathname === "/client" || pathname.startsWith("/client/");
+  const isPlatformWorkspaceRoute =
+    pathname === "/admin/workspaces" || pathname.startsWith("/admin/workspaces/");
   const consultantRoutes = [
     "/dashboard",
     "/clients",
@@ -54,7 +56,7 @@ export async function updateSession(request: NextRequest) {
   );
   const { data: authData, error: authError } = await supabase.auth.getUser();
 
-  if (!isClientRoute && !isConsultantRoute) return response;
+  if (!isClientRoute && !isConsultantRoute && !isPlatformWorkspaceRoute) return response;
 
   const access = await getWorkspaceAccess(supabase, {
     user: authData.user,
@@ -62,7 +64,9 @@ export async function updateSession(request: NextRequest) {
   });
   if (
     access.status === "authorized" &&
-    (isClientRoute
+    (isPlatformWorkspaceRoute
+      ? access.platformRoles.includes("administrator") || access.platformRoles.includes("main_consultant")
+      : isClientRoute
       ? canAccessWorkspace(access, "client")
       : canAccessConsultantRoute(access, pathname))
   ) {

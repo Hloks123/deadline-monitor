@@ -15,6 +15,7 @@ export async function GET() {
     {
       status: access.status,
       destination: getWorkspacePath(access),
+      displayName: access.displayName,
       platformRoles: access.platformRoles,
       memberships: access.memberships,
     },

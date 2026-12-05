@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { withWorkspaceQuery } from "@/lib/workspaceNavigation";
 
 type WorkspaceBreadcrumbsProps = {
   workspace: "Workspace" | "Client Workspace";
   title: string;
+  workspaceId?: string;
 };
 
 const routeLabels: Record<string, string> = {
@@ -26,7 +28,7 @@ const routeLabels: Record<string, string> = {
   "work-tracker": "Work Tracker",
 };
 
-export default function WorkspaceBreadcrumbs({ workspace, title }: WorkspaceBreadcrumbsProps) {
+export default function WorkspaceBreadcrumbs({ workspace, title, workspaceId }: WorkspaceBreadcrumbsProps) {
   const pathname = usePathname();
   const isClient = pathname.startsWith("/client/");
   const root = isClient ? "/client/dashboard" : "/dashboard";
@@ -44,7 +46,7 @@ export default function WorkspaceBreadcrumbs({ workspace, title }: WorkspaceBrea
       <ol className="flex min-w-max items-center gap-2 text-slate-400">
         <li className="flex items-center gap-2">
           <Link
-            href={root}
+            href={isClient ? withWorkspaceQuery(root, workspaceId) : root}
             className="rounded-sm font-medium text-teal-400 hover:text-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
           >
             {workspace}
@@ -57,7 +59,7 @@ export default function WorkspaceBreadcrumbs({ workspace, title }: WorkspaceBrea
             <li key={item.href} className="flex items-center gap-2">
               {current
                 ? <span aria-current="page" className="cursor-default font-semibold text-white">{item.label}</span>
-                : <Link href={item.href} className="rounded-sm hover:text-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400">{item.label}</Link>}
+                : <Link href={isClient ? withWorkspaceQuery(item.href, workspaceId) : item.href} className="rounded-sm hover:text-teal-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400">{item.label}</Link>}
               {!current && <span aria-hidden="true" className="text-slate-600">›</span>}
             </li>
           );

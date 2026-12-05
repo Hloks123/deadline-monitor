@@ -6,7 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useSearchParams } from "next/navigation";
+import useSelectedWorkspace from "@/components/client/useSelectedWorkspace";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
 import {
   getAuditEvents,
@@ -33,10 +33,7 @@ function formatAuditDate(value: string) {
 }
 
 function ClientAuditHistoryContent() {
-  const searchParams = useSearchParams();
-
-  const selectedWorkspaceId =
-    searchParams.get("workspace")?.trim() ?? "";
+  const { workspaceId: selectedWorkspaceId } = useSelectedWorkspace();
 
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [search, setSearch] = useState("");

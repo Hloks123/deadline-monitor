@@ -15,8 +15,11 @@ import {
   DEVELOPMENT_PROJECT_REF,
   ensureAdministratorRole,
   ensureFixtureUsers,
+  ensureFixtureContact,
   ensureMemberMembership,
   FIXTURE_USERS,
+  FIXTURE_CONTACT,
+  PROJECT_MANAGER_FIXTURE,
   FIXTURE_TAG,
   FIXTURE_WORKSPACES,
   findFixtureWorkspace,
@@ -31,11 +34,16 @@ import {
 } from "./setup-development-workspace-fixtures.mjs";
 import {
   checkDirectDenial,
+  checkFixtureMemberships,
   checkWorkspaceResponse,
   performAcceptance,
+  readExpectedWorkspaces,
+  requestJson,
+  resolveLocalSiteConfig,
   signIn,
   verifyLocalDevelopmentApp,
 } from "./test-phase-3-2-workspace-acceptance.mjs";
+import { correctIsolatedMember } from "./correct-development-isolated-member.mjs";
 
 test("fixture passwords are not inherited by the safety-check subprocess", () => {
   const env = {
@@ -86,7 +94,14 @@ test("PowerShell launcher retries invalid passwords and clears its child environ
 $inputs = @('weak', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa1!', 'Aaaaaaaaaaaaa2!', 'Aaaaaaaaaaaaa3!', 'Aaaaaaaaaaaaa4!', 'Aaaaaaaaaaaaa5!')
 $index = 0
 $exitCode = 0
+$preflightExitCode = 0
+$preflightCalls = 0
 $expectedArguments = '--env-file=.env.local scripts/setup-development-workspace-fixtures.mjs'
+function node {
+  if (($args -join '|') -ne '--env-file=.env.local|scripts\\test-phase-3-2-workspace-acceptance.mjs|--preflight') { throw 'Unexpected preflight command.' }
+  $script:preflightCalls++
+  $global:LASTEXITCODE = $script:preflightExitCode
+}
 function Read-Host {
   param($Prompt, [switch] $AsSecureString)
   if (-not $AsSecureString) { throw 'Password was not requested as a SecureString.' }
@@ -134,7 +149,18 @@ foreach ($fixture in $fixtures) {
 }
 $index = 0
 $expectedArguments = '--env-file=.env.local scripts/test-phase-3-2-workspace-acceptance.mjs'
+$preflightExitCode = 1
+try {
+  . $launcher -Acceptance
+  throw 'Failed preflight was accepted.'
+}
+catch {
+  if ($_.Exception.Message -ne 'Acceptance preflight failed; no fixture passwords were requested.') { throw }
+}
+if ($index -ne 0) { throw 'Password was requested before preflight succeeded.' }
+$preflightExitCode = 0
 . $launcher -Acceptance
+if ($preflightCalls -ne 2) { throw 'Acceptance preflight did not run before password entry.' }
 if ($index -ne 7) { throw 'Acceptance mode did not securely collect all passwords.' }
 foreach ($fixture in $fixtures) {
   if ($processInfo.EnvironmentVariables.ContainsKey($fixture.Variable)) { throw 'Acceptance password was not cleared.' }
@@ -330,7 +356,7 @@ test("acceptance sessions require fixture ownership and use in-memory cookies", 
       stopAutoRefresh() { stopped++; },
     },
   });
-  const user = { email: fixture.email, user_metadata: metadata, app_metadata: metadata };
+  const user = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: fixture.email, user_metadata: metadata, app_metadata: metadata };
   const session = await signIn(fixture, "dummy-secret", makeClient(user));
   assert.equal(session.cookies.get("session"), "dummy-token");
   await assert.rejects(signIn(fixture, "dummy-secret", makeClient({
@@ -358,18 +384,50 @@ test("acceptance requires the expected local development application", async () 
   }
 });
 
-test("acceptance rejects unexpected Workspace data, counts and direct-access bodies", () => {
-  const workspace = {
-    id: "11111111-1111-4111-8111-111111111111",
-    name: "Test Company Workspace",
-    workspaceTypeLabel: "Company",
-    summary: { activeUsers: 2, monitoredRecords: 0 },
-  };
+test("acceptance reports safe endpoint and connectivity category without exposing request errors", async () => {
+  for (const [code, category] of [["LOCAL_TIMEOUT", "timed out"], ["ECONNRESET", "connection failed"], ["other", "request failed"]]) {
+    await assert.rejects(requestJson("/api/account", "sensitive-cookie", async () => {
+      throw Object.assign(new Error("sensitive-error"), { code });
+    }), (error) => {
+      assert.equal(error.message, `Local API /api/account ${category}; acceptance stopped.`);
+      assert.ok(!error.message.includes("sensitive"));
+      return true;
+    });
+  }
+});
+
+const company = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Test Company Workspace", workspaceType: "company", role: "client_administrator",
+};
+const project = {
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Test Project Workspace", workspaceType: "project", role: "client_user",
+};
+const selfService = {
+  id: "33333333-3333-4333-8333-333333333333",
+  name: "PHASE35 SELF SERVICE TEST", workspaceType: "client", role: "client_administrator",
+};
+const apiWorkspace = (workspace) => ({ ...workspace, statusLabel: "Active", canOpen: true });
+
+test("acceptance compares exact independently authorised Workspace sets", () => {
+  const memberCompany = { ...company, role: "client_user" };
   const response = (workspaces) => ({ status: 200, body: { workspaces } });
-  assert.equal(checkWorkspaceResponse("manager", response([workspace])), workspace.id);
-  assert.throws(() => checkWorkspaceResponse("manager", response([workspace, { name: "Test Project Workspace" }])));
-  assert.throws(() => checkWorkspaceResponse("manager", response([{ ...workspace, summary: { activeUsers: 2, monitoredRecords: null } }])));
-  assert.throws(() => checkWorkspaceResponse("administrator", response([workspace])));
+  const check = (key, actual, expected) =>
+    checkWorkspaceResponse(key, response(actual.map(apiWorkspace)), expected);
+  assert.doesNotThrow(() => check("manager", [company], [company]));
+  assert.doesNotThrow(() => check("manager", [selfService, company], [company, selfService]));
+  assert.throws(() => check("manager", [company, selfService, project], [company, selfService]));
+  assert.throws(() => check("manager", [company], [company, selfService]));
+  assert.throws(() => check("manager", [company, company], [company, selfService]));
+  assert.doesNotThrow(() => check("member", [memberCompany], [memberCompany]));
+  assert.throws(() => check("member", [memberCompany, selfService], [memberCompany]));
+  assert.doesNotThrow(() => check("isolated", [project], [project]));
+  assert.doesNotThrow(() => check("administrator", [], []));
+  assert.throws(() => check("administrator", [company], []));
+  assert.throws(() => check("administrator", [company], [company]));
+  assert.throws(() => checkWorkspaceResponse("manager", response([{ ...apiWorkspace(company), statusLabel: "Suspended" }]), [company]));
+  assert.throws(() => checkWorkspaceResponse("manager", response([{ ...apiWorkspace(company), role: "client_user" }]), [company]));
   const denial = "You are not authorised to access monitored records.";
   assert.throws(() => checkDirectDenial("manager", "Project", { status: 200, body: { records: [] } }, denial));
   assert.throws(() => checkDirectDenial("manager", "Project", {
@@ -380,9 +438,78 @@ test("acceptance rejects unexpected Workspace data, counts and direct-access bod
   }, denial));
 });
 
+test("direct denial accepts only the protected tasks and records error contracts", () => {
+  const taskError = "You are not authorised to access this Workspace's tasks.";
+  const adminError = "You are not authorised to access client tasks.";
+  const recordError = "You are not authorised to access monitored records.";
+  const check = (key, response, error) => checkDirectDenial(key, "Project", response, error);
+
+  assert.doesNotThrow(() => check("manager", { status: 403, body: { error: taskError } }, taskError));
+  assert.doesNotThrow(() => check("administrator", { status: 403, body: { error: adminError } }, adminError));
+  assert.doesNotThrow(() => check("manager", { status: 403, body: { error: recordError } }, recordError));
+  for (const response of [
+    { status: 200, body: { tasks: [] } },
+    { status: 403, body: { error: taskError, tasks: [] } },
+    { status: 403, body: { error: taskError, records: [] } },
+    { status: 403, body: { success: true } },
+    { status: 200, body: { error: taskError } },
+    { status: 401, body: { error: taskError } },
+    { status: 403, body: { error: "Unexpected error" } },
+  ]) {
+    assert.throws(() => check("manager", response, taskError));
+  }
+});
+
+test("acceptance requires the fixture's independently verified membership role", () => {
+  assert.doesNotThrow(() => checkFixtureMemberships("manager", [company, selfService]));
+  assert.doesNotThrow(() => checkFixtureMemberships("member", [{ ...company, role: "client_user" }]));
+  assert.doesNotThrow(() => checkFixtureMemberships("isolated", [project]));
+  assert.throws(() => checkFixtureMemberships("isolated", [{ ...project, role: "client_administrator" }]));
+  assert.throws(() => checkFixtureMemberships("isolated", [project, selfService]));
+  assert.throws(() => checkFixtureMemberships("member", [company]));
+});
+
+test("independent membership lookup excludes inactive membership and suspended Workspace", async () => {
+  const userId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const inactiveId = "44444444-4444-4444-8444-444444444444";
+  const rows = [
+    { user_id: userId, organisation_id: company.id, role: company.role, active: true },
+    { user_id: userId, organisation_id: selfService.id, role: selfService.role, active: true },
+    { user_id: userId, organisation_id: inactiveId, role: "client_user", active: false },
+  ];
+  const admin = {
+    from(table) {
+      if (table === "organisation_memberships") {
+        return { select: () => ({ eq: async (column, value) => {
+          assert.equal(column, "user_id");
+          assert.equal(value, userId);
+          return { data: rows, error: null };
+        } }) };
+      }
+      assert.equal(table, "organisations");
+      return { select: () => ({ in: async (column, ids) => {
+        assert.equal(column, "id");
+        assert.deepEqual(ids, [company.id, selfService.id]);
+        return { data: [
+          { id: company.id, name: company.name, status: "active", workspace_type: company.workspaceType },
+          { id: selfService.id, name: selfService.name, status: "suspended", workspace_type: selfService.workspaceType },
+        ], error: null };
+      } }) };
+    },
+  };
+  const expected = await readExpectedWorkspaces(admin, userId);
+  assert.deepEqual(expected, [company]);
+  assert.throws(() => checkWorkspaceResponse("manager", {
+    status: 200, body: { workspaces: [apiWorkspace(company), apiWorkspace(selfService)] },
+  }, expected));
+  assert.throws(() => checkWorkspaceResponse("manager", {
+    status: 200, body: { workspaces: [apiWorkspace(company), apiWorkspace({ ...project, id: inactiveId })] },
+  }, expected));
+  rows[0].user_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  await assert.rejects(readExpectedWorkspaces(admin, userId), /Invalid Workspace membership data/);
+});
+
 test("acceptance checks each session and isolation combination, then discards credentials", async () => {
-  const companyId = "11111111-1111-4111-8111-111111111111";
-  const projectId = "22222222-2222-4222-8222-222222222222";
   const passwords = new Map(FIXTURE_USERS.map(({ key }) => [key, `secret-${key}`]));
   const sessions = [];
   const calls = [];
@@ -391,6 +518,7 @@ test("acceptance checks each session and isolation combination, then discards cr
     const session = {
       client: { auth: { stopAutoRefresh() { session.stopped = true; } } },
       cookies: new Map([["session", fixture.key]]),
+      userId: fixture.key,
     };
     sessions.push(session);
     return session;
@@ -402,26 +530,30 @@ test("acceptance checks each session and isolation combination, then discards cr
       return { status: 200, body: { profile: { email: FIXTURE_USERS.find((user) => user.key === key).email } } };
     }
     if (route.startsWith("/api/workspaces")) {
-      const isProject = key === "isolated";
-      const workspaces = key === "administrator" ? [] : [{
-        id: isProject ? projectId : companyId,
-        name: isProject ? "Test Project Workspace" : "Test Company Workspace",
-        workspaceTypeLabel: isProject ? "Project" : "Company",
-        summary: { activeUsers: isProject ? 1 : 2, monitoredRecords: 0 },
-      }];
+      const workspaces = expectedFor(key).map(apiWorkspace);
       return { status: 200, body: { workspaces } };
     }
-    const error = route.startsWith("/api/client/tasks")
+    const error = route.startsWith("/api/client/team")
+      ? "Only an active Workspace Manager can access Team / Access."
+      : route.startsWith("/api/client/tasks")
       ? key === "administrator"
         ? "You are not authorised to access client tasks."
-        : "You are not authorised to access this company's tasks."
+        : "You are not authorised to access this Workspace's tasks."
       : "You are not authorised to access monitored records.";
     return { status: 403, body: { error } };
   };
-  await performAcceptance(passwords, authenticate, get, () => {});
-  assert.equal(calls.length, 23);
-  assert.equal(calls.filter(([, route]) => route.startsWith("/api/client/tasks")).length, 5);
-  assert.equal(calls.filter(([, route]) => route.endsWith("/monitored-records")).length, 5);
+  const expectedFor = (key) => ({
+    manager: [company, selfService],
+    member: [{ ...company, role: "client_user" }],
+    isolated: [project],
+    administrator: [],
+  })[key];
+  await performAcceptance(passwords, async (id) => expectedFor(id), authenticate, get, () => {});
+  assert.equal(calls.length, 27);
+  assert.equal(calls.filter(([, route]) => route.startsWith("/api/client/tasks")).length, 6);
+  assert.equal(calls.filter(([, route]) => route.endsWith("/monitored-records")).length, 6);
+  assert.ok(calls.some(([key, route]) => key === "isolated" && route.includes(selfService.id)));
+  assert.ok(calls.some(([key, route]) => key === "isolated" && route.startsWith("/api/client/team")));
   assert.equal(passwords.size, 0);
   assert.ok(sessions.every((session) => session.stopped && session.cookies.size === 0));
 });
@@ -435,6 +567,7 @@ test("acceptance stops immediately on unexpected Workspace data and clears the s
   let requests = 0;
   await assert.rejects(performAcceptance(
     passwords,
+    async () => [company],
     async () => session,
     async (route) => {
       requests++;
@@ -485,16 +618,53 @@ test("reset changes only passwords on the five owned fixture identities", async 
   const { admin, users, calls } = resetBackend();
   users.push({ id: "unrelated-user", email: "someone-else@example.test" });
   const passwords = resetPasswords();
+  const signInCalls = [];
+  const createAuthMock = () => ({
+    auth: {
+      signInWithPassword: async ({ email, password }) => {
+        signInCalls.push({ email, password });
+        const matched = users.find((user) => user.email === email);
+        return { data: { user: matched }, error: null };
+      },
+    },
+  });
   const log = t.mock.method(console, "log", () => {});
   const error = t.mock.method(console, "error", () => {});
-  await resetFixturePasswords(admin, passwords, resetSafetyContext());
+  await resetFixturePasswords(admin, passwords, resetSafetyContext(), createAuthMock);
   assert.equal(calls.length, 5);
+  assert.equal(signInCalls.length, 5);
   for (let index = 0; index < FIXTURE_USERS.length; index += 1) {
     assert.equal(calls[index].id, users[index].id);
     assert.deepEqual(calls[index].attributes, { password: passwords.get(FIXTURE_USERS[index].key) });
+    assert.equal(signInCalls[index].email, FIXTURE_USERS[index].email);
+    assert.equal(signInCalls[index].password, passwords.get(FIXTURE_USERS[index].key));
   }
   assert.equal(log.mock.callCount(), 0);
   assert.equal(error.mock.callCount(), 0);
+});
+
+test("reset fails closed when post-reset signInWithPassword authentication fails", async () => {
+  const { admin, users } = resetBackend();
+  const passwords = resetPasswords();
+  const failingAuthMock = () => ({
+    auth: {
+      signInWithPassword: async ({ email }) => {
+        if (email === FIXTURE_USERS[1].email) {
+          return { data: { user: null }, error: { code: "invalid_credentials" } };
+        }
+        const matched = users.find((user) => user.email === email);
+        return { data: { user: matched }, error: null };
+      },
+    },
+  });
+  await assert.rejects(
+    resetFixturePasswords(admin, passwords, resetSafetyContext(), failingAuthMock),
+    (error) => {
+      assert.match(error.message, /up to 2 account/);
+      assert.ok([...passwords.values()].every((password) => !error.message.includes(password)));
+      return true;
+    },
+  );
 });
 
 test("reset rejects all writes if an existing fixture identity is not owned", async () => {
@@ -535,12 +705,20 @@ test("reset rejects invalid passwords and unsafe targets before accessing Auth",
 test("reset rechecks each identity and reports a possible partial failure without secrets", async () => {
   const { admin, users, calls } = resetBackend();
   const passwords = resetPasswords();
+  const createAuthMock = () => ({
+    auth: {
+      signInWithPassword: async ({ email }) => ({
+        data: { user: users.find((user) => user.email === email) },
+        error: null,
+      }),
+    },
+  });
   admin.auth.admin.getUserById = async (id) => ({
     data: { user: id === users[1].id ? { ...users[1], email: "other@example.test" } : users.find((user) => user.id === id) },
     error: null,
   });
   await assert.rejects(
-    resetFixturePasswords(admin, passwords, resetSafetyContext()),
+    resetFixturePasswords(admin, passwords, resetSafetyContext(), createAuthMock),
     (error) => {
       assert.match(error.message, /up to 1 account/);
       assert.ok([...passwords.values()].every((password) => !error.message.includes(password)));
@@ -548,6 +726,40 @@ test("reset rechecks each identity and reports a possible partial failure withou
     },
   );
   assert.equal(calls.length, 1);
+});
+
+test("acceptance derives localhost host and port from NEXT_PUBLIC_SITE_URL and rejects unsafe URLs", async () => {
+  assert.deepEqual(resolveLocalSiteConfig("http://localhost:3000"), {
+    hostname: "127.0.0.1",
+    port: 3000,
+    origin: "http://localhost:3000",
+    hostLabel: "localhost:3000",
+  });
+  assert.deepEqual(resolveLocalSiteConfig("http://localhost:3101"), {
+    hostname: "127.0.0.1",
+    port: 3101,
+    origin: "http://localhost:3101",
+    hostLabel: "localhost:3101",
+  });
+  assert.deepEqual(resolveLocalSiteConfig("http://127.0.0.1:3101/"), {
+    hostname: "127.0.0.1",
+    port: 3101,
+    origin: "http://127.0.0.1:3101",
+    hostLabel: "127.0.0.1:3101",
+  });
+  for (const invalid of [
+    "",
+    "https://deadline-monitor.vercel.app",
+    "https://localhost:3101",
+    "http://localhost:3101/login",
+    "not-a-url",
+  ]) {
+    assert.throws(() => resolveLocalSiteConfig(invalid));
+  }
+  await assert.rejects(
+    verifyLocalDevelopmentApp(async () => { throw new Error("ECONNREFUSED"); }, "http://localhost:3101"),
+    /localhost:3101/,
+  );
 });
 
 test("fixture identities use the reserved test-only domain", async () => {
@@ -575,15 +787,15 @@ test("exact owned fixture data is reused; conflicting rows are rejected", async 
 });
 
 function existingFixtureBackend() {
-  const users = FIXTURE_USERS.map((fixture) => ({
+  const users = [...FIXTURE_USERS, PROJECT_MANAGER_FIXTURE].map((fixture) => ({
     id: `user-${fixture.key}`,
     email: fixture.email,
     email_confirmed_at: "confirmed",
-    user_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key },
-    app_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key },
+    user_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
+    app_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
   }));
   const tables = {
-    profiles: FIXTURE_USERS.map((fixture) => ({
+    profiles: [...FIXTURE_USERS, PROJECT_MANAGER_FIXTURE].map((fixture) => ({
       id: `user-${fixture.key}`,
       display_name: fixture.label,
       email: fixture.email,
@@ -601,7 +813,8 @@ function existingFixtureBackend() {
     organisation_memberships: [
       { user_id: "user-manager", organisation_id: "workspace-company", role: "client_administrator", active: true },
       { user_id: "user-member", organisation_id: "workspace-company", role: "client_user", active: true },
-      { user_id: "user-isolated", organisation_id: "workspace-project", role: "client_administrator", active: true },
+      { user_id: "user-isolated", organisation_id: "workspace-project", role: "client_user", active: true },
+      { user_id: "user-project_manager", organisation_id: "workspace-project", role: "client_administrator", active: true },
       { user_id: "user-consultant", organisation_id: "workspace-company", role: "assistant_consultant", active: true },
       { user_id: "user-consultant", organisation_id: "workspace-project", role: "assistant_consultant", active: true },
     ],
@@ -655,7 +868,7 @@ test("existing users, roles, Workspaces and isolated memberships are reused on r
     await ensureMemberMembership(admin, workspaces.get("company"), users.get("member"));
     const counts = await verifyFixtureState(admin, users, workspaces);
     assert.deepEqual(counts.get("company"), { activeUsers: 3, type: "company" });
-    assert.deepEqual(counts.get("project"), { activeUsers: 2, type: "project" });
+    assert.deepEqual(counts.get("project"), { activeUsers: 3, type: "project" });
   }
 });
 
@@ -673,6 +886,208 @@ test("unexpected Administrator or cross-Workspace memberships are rejected", asy
       fixture.key, tables.organisations[index],
     ]));
     await assert.rejects(verifyExistingMemberships(admin, users, workspaces), /unexpected Workspace membership/);
+  }
+});
+
+function correctionBackend() {
+  const fixtures = [...FIXTURE_USERS, PROJECT_MANAGER_FIXTURE];
+  const users = fixtures.map((fixture) => ({
+    id: `user-${fixture.key}`, email: fixture.email, email_confirmed_at: "confirmed",
+    user_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
+    app_metadata: { dm_fixture_tag: FIXTURE_TAG, dm_fixture_key: fixture.key, environment: "development" },
+  }));
+  const project = FIXTURE_WORKSPACES.find((fixture) => fixture.key === "project");
+  const tables = {
+    profiles: fixtures.map((fixture) => ({
+      id: `user-${fixture.key}`, email: fixture.email, display_name: fixture.label, active: true,
+    })),
+    platform_roles: [],
+    organisations: [{ id: "project", name: project.name, registration_number: project.registrationNumber,
+      status: "active", workspace_type: "project", active_user_limit: 5 }],
+    organisation_memberships: [
+      { organisation_id: "project", user_id: "user-isolated", role: "client_administrator", active: true, is_primary: true },
+      { organisation_id: "project", user_id: "user-consultant", role: "assistant_consultant", active: true, is_primary: false },
+    ],
+  };
+  const writes = [];
+  const admin = {
+    auth: { admin: { listUsers: async () => ({ data: { users }, error: null }) } },
+    from(table) {
+      const filters = [];
+      let operation;
+      let value;
+      const matching = () => tables[table].filter((row) => filters.every((filter) => filter(row)));
+      const execute = () => {
+        let rows = matching();
+        if (operation === "insert") {
+          rows = [{ ...value, is_primary: false }];
+          tables[table].push(...rows);
+          writes.push("insert");
+        } else if (operation === "update") {
+          rows.forEach((row) => Object.assign(row, value, { is_primary: false }));
+          writes.push("update");
+        }
+        return rows;
+      };
+      const query = {
+        select() { return this; },
+        eq(column, expected) { filters.push((row) => row[column] === expected); return this; },
+        ilike(column, expected) { filters.push((row) => row[column].toLowerCase() === expected.toLowerCase()); return this; },
+        insert(input) { operation = "insert"; value = input; return this; },
+        update(input) { operation = "update"; value = input; return this; },
+        async single() { const rows = execute(); return { data: rows[0], error: rows.length === 1 ? null : {} }; },
+        async maybeSingle() { const rows = execute(); return { data: rows[0] ?? null, error: rows.length <= 1 ? null : {} }; },
+        then(resolve, reject) { return Promise.resolve({ data: execute(), error: null }).then(resolve, reject); },
+      };
+      return query;
+    },
+  };
+  return { admin, tables, writes };
+}
+
+test("isolated correction appoints a separate Manager before demotion and is idempotent", async () => {
+  const { admin, tables, writes } = correctionBackend();
+  await correctIsolatedMember(admin);
+  assert.deepEqual(writes, ["insert", "update"]);
+  assert.equal(tables.organisation_memberships.find((row) => row.user_id === "user-isolated").role, "client_user");
+  assert.equal(tables.organisation_memberships.find((row) => row.user_id === "user-project_manager").role, "client_administrator");
+  await correctIsolatedMember(admin);
+  assert.deepEqual(writes, ["insert", "update"]);
+});
+
+test("isolated correction refuses unexpected state or capacity without membership writes", async () => {
+  for (const mutation of [
+    (tables) => tables.organisation_memberships.push({ user_id: "other", organisation_id: "project", active: true }),
+    (tables) => { tables.organisations[0].active_user_limit = 2; },
+    (tables) => tables.platform_roles.push({ user_id: "user-project_manager", role: "administrator" }),
+  ]) {
+    const { admin, tables, writes } = correctionBackend();
+    mutation(tables);
+    await assert.rejects(correctIsolatedMember(admin));
+    assert.deepEqual(writes, []);
+  }
+});
+
+function contactFixtureBackend() {
+  const { admin: base, tables } = existingFixtureBackend();
+  tables.organisation_contacts = [{
+    id: "unrelated-contact",
+    organisation_id: "workspace-company",
+    name: "Unrelated",
+    email: "unrelated@example.test",
+    phone: null,
+    role_title: "Other",
+    authorised: false,
+    primary_contact: false,
+    active: false,
+  }];
+  const writes = [];
+  const admin = {
+    from(table) {
+      if (table !== "organisation_contacts") return base.from(table);
+      let filters = [];
+      let update;
+      const rows = () => tables.organisation_contacts.filter((row) =>
+        filters.every((filter) => filter(row)),
+      );
+      const query = {
+        select() { return this; },
+        eq(column, value) { filters.push((row) => row[column] === value); return this; },
+        ilike(column, value) {
+          filters.push((row) => row[column]?.toLowerCase() === value.toLowerCase());
+          return this;
+        },
+        is(column, value) { filters.push((row) => row[column] === value); return this; },
+        insert: async (value) => {
+          writes.push({ kind: "insert", value });
+          tables.organisation_contacts.push({ ...value });
+          return { data: null, error: null };
+        },
+        update(value) { update = value; return this; },
+        async maybeSingle() {
+          const matching = rows();
+          assert.ok(matching.length <= 1);
+          if (update && matching.length === 1) {
+            writes.push({ kind: "update", id: matching[0].id, value: update });
+            Object.assign(matching[0], update);
+          }
+          return { data: matching[0] ?? null, error: null };
+        },
+        then(resolve, reject) {
+          return Promise.resolve({ data: rows(), error: null }).then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  };
+  return { admin, tables, writes };
+}
+
+test("contact setup creates one active authorised contact in the owned Workspace and is idempotent", async () => {
+  const { admin, tables, writes } = contactFixtureBackend();
+  const unrelated = structuredClone(tables.organisation_contacts[0]);
+  assert.deepEqual(await ensureFixtureContact(admin, resetSafetyContext()), {
+    workspaceName: "Test Company Workspace", action: "created",
+  });
+  assert.deepEqual(await ensureFixtureContact(admin, resetSafetyContext()), {
+    workspaceName: "Test Company Workspace", action: "confirmed",
+  });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(tables.organisation_contacts[0], unrelated);
+  const contact = tables.organisation_contacts[1];
+  assert.equal(contact.id, FIXTURE_CONTACT.id);
+  assert.equal(contact.organisation_id, "workspace-company");
+  assert.equal(contact.email, FIXTURE_CONTACT.email);
+  assert.equal(contact.active, true);
+  assert.equal(contact.authorised, true);
+});
+
+test("contact setup restores only the owned fictional contact's active and authorised flags", async () => {
+  const { admin, tables, writes } = contactFixtureBackend();
+  await ensureFixtureContact(admin, resetSafetyContext());
+  const contact = tables.organisation_contacts[1];
+  contact.active = false;
+  contact.authorised = false;
+  const unrelated = structuredClone(tables.organisation_contacts[0]);
+  assert.equal((await ensureFixtureContact(admin, resetSafetyContext())).action, "updated");
+  assert.deepEqual(writes[1], {
+    kind: "update", id: FIXTURE_CONTACT.id, value: { active: true, authorised: true },
+  });
+  assert.deepEqual(tables.organisation_contacts[0], unrelated);
+});
+
+test("contact setup rejects duplicates, conflicting identities and unowned Workspaces before writing", async () => {
+  for (const conflict of ["email", "id", "name", "duplicate", "workspace"]) {
+    const { admin, tables, writes } = contactFixtureBackend();
+    if (conflict === "workspace") {
+      tables.organisations[0].registration_number = "unowned";
+    } else {
+      const row = {
+        id: FIXTURE_CONTACT.id, organisation_id: "workspace-company",
+        name: FIXTURE_CONTACT.name, email: FIXTURE_CONTACT.email, phone: null,
+        role_title: FIXTURE_CONTACT.roleTitle, authorised: true,
+        primary_contact: false, active: true,
+      };
+      if (conflict === "email") row.id = "unowned-id";
+      if (conflict === "id") row.organisation_id = "workspace-project";
+      if (conflict === "name") row.name = "Unowned name";
+      tables.organisation_contacts.push(row);
+      if (conflict === "duplicate") tables.organisation_contacts.push({ ...row, id: "duplicate" });
+    }
+    await assert.rejects(ensureFixtureContact(admin, resetSafetyContext()), /conflicts|fixture contact|fixture marker/);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("contact setup rejects unsafe development context before accessing data", async () => {
+  for (const context of [
+    resetSafetyContext({ linkedProjectRef: PRODUCTION_PROJECT_REF }),
+    resetSafetyContext({ projects: [{ ...developmentProject, name: "wrong-name" }] }),
+    resetSafetyContext({ localEnvText: "NEXT_PUBLIC_SUPABASE_URL=https://other-project.supabase.co" }),
+    resetSafetyContext({ env: environment({ NEXT_PUBLIC_SUPABASE_URL: "https://other-project.supabase.co" }) }),
+  ]) {
+    const admin = { from() { throw new Error("Unsafe target was accessed"); } };
+    await assert.rejects(ensureFixtureContact(admin, context), /development|CLI link|project name/);
   }
 });
 
@@ -736,17 +1151,17 @@ test("hidden password entry fails safely without a terminal or on cancellation",
 test("missing passwords are prompted without echo and provided passwords remain supported", async () => {
   const terminal = fakeTerminal();
   const env = Object.fromEntries(
-    FIXTURE_USERS.slice(0, 3).map((fixture, index) => [
+    FIXTURE_USERS.slice(0, 4).map((fixture, index) => [
       fixture.passwordVariable,
       syntheticPassword(index),
     ]),
   );
   const result = collectFixturePasswords(env, terminal.input, terminal.output);
-  const password = syntheticPassword(3);
+  const password = syntheticPassword(4);
   terminal.input.write(`${password}\r`);
   const passwords = await result;
-  assert.equal(passwords.size, 4);
-  assert.equal(passwords.get("isolated"), password);
+  assert.equal(passwords.size, 5);
+  assert.equal(passwords.get("consultant"), password);
   assert.ok(!terminal.text().includes(password));
   assert.equal(terminal.input.isRaw, false);
   terminal.input.destroy();
@@ -877,12 +1292,12 @@ test("existing member fixture membership unchanged", () => {
   assert.equal(membership.role, "client_user");
 });
 
-test("existing isolated fixture membership unchanged", () => {
+test("isolated fixture is a Workspace Member", () => {
   const membership = WORKSPACE_MEMBERSHIPS.find(
     (m) => m.userKey === "isolated" && m.workspaceKey === "project"
   );
   assert.ok(membership);
-  assert.equal(membership.role, "client_administrator");
+  assert.equal(membership.role, "client_user");
 });
 
 test("Test Company Workspace has exactly 3 active members after consultant added", () => {
@@ -898,15 +1313,16 @@ test("Test Company Workspace has exactly 3 active members after consultant added
   ].sort());
 });
 
-test("Test Project Workspace has exactly 2 active members after consultant added", () => {
+test("Test Project Workspace has a separate Manager, isolated Member and legacy consultant", () => {
   const projectMemberships = WORKSPACE_MEMBERSHIPS.filter(
     (m) => m.workspaceKey === "project"
   );
-  assert.equal(projectMemberships.length, 2);
+  assert.equal(projectMemberships.length, 3);
   const roles = projectMemberships.map((m) => m.role);
   assert.deepEqual(roles.sort(), [
     "assistant_consultant",
     "client_administrator",
+    "client_user",
   ].sort());
 });
 
