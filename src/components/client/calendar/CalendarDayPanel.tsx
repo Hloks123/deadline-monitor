@@ -16,6 +16,7 @@ type CalendarDayPanelProps = {
   today: string;
   onClose: () => void;
   onAddActivity?: () => void;
+  organisationLabel?: string;
 };
 
 const activityGroups: { label: string; types: ClientActivityType[] }[] = [
@@ -31,6 +32,7 @@ export default function CalendarDayPanel({
   today,
   onClose,
   onAddActivity,
+  organisationLabel = "Client",
 }: CalendarDayPanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -140,7 +142,7 @@ export default function CalendarDayPanel({
                             <dd>{activityStatusLabel(activity)}</dd>
                             {activity.organisationName && (
                               <>
-                                <dt className="font-semibold">Client</dt>
+                                <dt className="font-semibold">{organisationLabel}</dt>
                                 <dd>{activity.organisationName}</dd>
                               </>
                             )}

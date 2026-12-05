@@ -18,8 +18,9 @@ function ActivityCard({ activity, today }: { activity: ClientActivity; today: st
   const content = (
     <>
       <span className="block break-words font-semibold">{activity.title}</span>
+      {activity.organisationName && <span className="mt-1 block text-xs">Workspace: {activity.organisationName}</span>}
       <span className="mt-1 block text-xs">{activity.time || "All day"} · {activityStatusLabel(activity)}</span>
-      <span className="mt-1 block text-xs">Responsible: {activity.responsiblePerson || "Unassigned"}</span>
+      <span className="mt-1 block text-xs">Responsible: {activity.responsiblePerson || (activity.organisationName ? "Not provided" : "Unassigned")}</span>
       <span className="mt-1 block text-xs">
         Priority: {activity.priority ? activity.priority[0].toUpperCase() + activity.priority.slice(1) : "Not set"}
         {activity.relatedName ? ` · Related: ${activity.relatedName}` : ""}

@@ -8,6 +8,7 @@ import {
   safeBackendFailure,
 } from "@/lib/admin/authorization";
 import { getWorkspaceAccess } from "@/lib/auth/workspace";
+import { getClientWorkspaceMemberships } from "@/lib/clientWorkspaceAuthorization";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -82,6 +83,7 @@ function readWorkspaceId(
 async function getClientMembership(
   request: Request,
   body?: Record<string, unknown>,
+  allowAdministratorRead = false,
 ) {
   const supabase = await createClient();
   const access =
@@ -104,13 +106,10 @@ async function getClientMembership(
     };
   }
 
-  if (
-    access.platformRoles.length > 0 ||
-    access.memberships.some(
-      ({ role }) =>
-        role === "assistant_consultant",
-    )
-  ) {
+  const memberships = getClientWorkspaceMemberships(access, {
+    allowAdministrator: allowAdministratorRead,
+  });
+  if (memberships.length === 0) {
     return {
       response: NextResponse.json(
         {
@@ -121,13 +120,6 @@ async function getClientMembership(
       ),
     };
   }
-
-  const memberships =
-    access.memberships.filter(
-      ({ role }) =>
-        role === "client_administrator" ||
-        role === "client_user",
-    );
 
   const selection =
     readWorkspaceId(request, body);
@@ -189,24 +181,19 @@ async function getClientMembership(
   return {
     access,
     membership,
+    supabase,
   };
 }
 
 export async function GET(request: Request) {
   const context =
-    await getClientMembership(request);
+    await getClientMembership(request, undefined, true);
 
   if ("response" in context) {
     return context.response;
   }
 
-  const admin = createAdminClient();
-
-  if (!admin) {
-    return adminServiceUnavailable();
-  }
-
-  const { data, error } = await admin
+  const { data, error } = await context.supabase
     .from("organisation_tasks")
     .select(taskSelect)
     .eq(

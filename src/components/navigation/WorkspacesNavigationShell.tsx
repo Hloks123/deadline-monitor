@@ -72,7 +72,7 @@ export default function WorkspacesNavigationShell({ children }: { children: Reac
           )}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-3">
-          <GlobalNavigation onNavigate={() => setMobileOpen(false)} />
+          <GlobalNavigation showSingleWorkspace onNavigate={() => setMobileOpen(false)} />
         </div>
         <div className="shrink-0 border-t border-slate-800 p-3">
           <SignOutButton onNavigate={() => setMobileOpen(false)} />

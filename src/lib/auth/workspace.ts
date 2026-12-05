@@ -27,8 +27,54 @@ export type WorkspaceAccess =
       defaultWorkspace: "consultant" | "client";
     };
 
+export type WorkspaceMembershipRow = {
+  user_id: string;
+  organisation_id: string;
+  role: string;
+  is_primary: boolean;
+  job_title: string;
+  active: boolean;
+};
+
 const consultantRoles = new Set<WorkspaceRole>(["assistant_consultant"]);
 const clientRoles = new Set<WorkspaceRole>(["client_administrator", "client_user"]);
+
+function isWorkspaceRole(role: string): role is WorkspaceRole {
+  return (
+    role === "assistant_consultant" ||
+    role === "client_administrator" ||
+    role === "client_user"
+  );
+}
+
+export function selectVisibleActiveWorkspaceMemberships(
+  rows: WorkspaceMembershipRow[],
+  userId: string,
+  visibleOrganisationIds: Set<string>,
+): Array<{
+  organisationId: string;
+  role: WorkspaceRole;
+  isPrimary: boolean;
+  jobTitle: string;
+}> {
+  return rows.flatMap((row) => {
+    if (
+      row.user_id !== userId ||
+      !row.active ||
+      !isWorkspaceRole(row.role) ||
+      !visibleOrganisationIds.has(row.organisation_id)
+    ) {
+      return [];
+    }
+
+    return [{
+      organisationId: row.organisation_id,
+      role: row.role,
+      isPrimary: row.is_primary,
+      jobTitle: row.job_title,
+    }];
+  });
+}
 
 export async function getWorkspaceAccess(
   supabase: SupabaseClient,
@@ -75,7 +121,7 @@ export async function getWorkspaceAccess(
 
   const { data: rows, error: membershipsError } = await supabase
     .from("organisation_memberships")
-    .select("organisation_id, role, is_primary, job_title")
+    .select("user_id, organisation_id, role, is_primary, job_title, active")
     .eq("user_id", user.id)
     .eq("active", true);
 
@@ -94,23 +140,11 @@ console.log("[workspace-access]", {
   requestedOrganisationCount: organisationIds.length,
   visibleOrganisationCount: visibleOrganisations?.length ?? 0,
 });
-  const memberships = (rows ?? []).flatMap((row) => {
-    if (
-      (row.role !== "assistant_consultant" &&
-        row.role !== "client_administrator" &&
-        row.role !== "client_user") ||
-      !visibleOrganisationIds.has(row.organisation_id)
-    ) {
-      return [];
-    }
-
-    return [{
-      organisationId: row.organisation_id,
-      role: row.role,
-      isPrimary: row.is_primary,
-      jobTitle: row.job_title,
-    }];
-  });
+  const memberships = selectVisibleActiveWorkspaceMemberships(
+    rows ?? [],
+    user.id,
+    visibleOrganisationIds,
+  );
 
   const hasConsultantAccess = memberships.some(({ role }) =>
     consultantRoles.has(role),

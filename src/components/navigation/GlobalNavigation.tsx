@@ -5,14 +5,66 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   getGlobalNavigationItems,
+  getSingleWorkspaceId,
   isGlobalNavigationItemActive,
   parseGlobalNavigationAccess,
   type GlobalNavigationAccess,
 } from "@/lib/globalNavigation";
+import { getWorkspaceNavigationItems } from "@/lib/workspaceNavigation";
+import { isGlobalOperations } from "@/lib/globalOperationsSelectors";
 
 type GlobalNavigationProps = {
   onNavigate?: () => void;
+  showSingleWorkspace?: boolean;
 };
+
+export function SingleWorkspaceNavigationLinks({
+  access,
+  workspaceId,
+  onNavigate,
+}: {
+  access: GlobalNavigationAccess | null;
+  workspaceId: string | null;
+  onNavigate?: () => void;
+}) {
+  if (!access || access.platformRoles.includes("main_consultant") ||
+      access.memberships.some(({ role }) => role === "assistant_consultant")) return null;
+  const memberships = access.memberships.filter(({ role }) =>
+    role === "client_administrator" || role === "client_user",
+  );
+  if (!workspaceId) return null;
+  const membership = memberships.find(({ organisationId }) => organisationId === workspaceId);
+  if (!membership) return null;
+  const items = getWorkspaceNavigationItems(
+    membership.role === "client_administrator" ? "manager" : "member",
+    workspaceId,
+  );
+  return (
+    <nav aria-label="Workspace navigation" className="mt-4 space-y-0.5 border-t border-slate-800 pt-3">
+      <p className="px-3 pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Workspace</p>
+      {items.map((item) => item.href ? (
+        <Link key={item.label} href={item.href} onClick={onNavigate}
+          className="flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-900 hover:text-white">
+          <span aria-hidden="true">{item.icon}</span><span>{item.label}</span>
+        </Link>
+      ) : (
+        <span key={item.label} aria-disabled="true" className="flex min-h-[40px] items-center gap-3 px-3 py-2 text-sm text-slate-500">
+          <span aria-hidden="true">{item.icon}</span><span>{item.label} (Unavailable)</span>
+        </span>
+      ))}
+      <Link href={`/client/calendar?workspace=${encodeURIComponent(workspaceId)}`} onClick={onNavigate}
+        className="flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-900 hover:text-white">
+        Workspace Calendar
+      </Link>
+      {membership.role === "client_administrator" && !access.platformRoles.includes("administrator") && (
+        <Link href={`/client/team?workspace=${encodeURIComponent(workspaceId)}`}
+          onClick={onNavigate} className="flex min-h-[40px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-900 hover:text-white">
+          Team / Access
+        </Link>
+      )}
+    </nav>
+  );
+}
 
 export function GlobalNavigationLinks({
   access,
@@ -66,33 +118,56 @@ export function GlobalNavigationLinks({
   );
 }
 
-export default function GlobalNavigation({ onNavigate }: GlobalNavigationProps) {
+export default function GlobalNavigation({ onNavigate, showSingleWorkspace = false }: GlobalNavigationProps) {
   const pathname = usePathname();
   const [state, setState] = useState<
     | { status: "loading" }
-    | { status: "ready"; access: GlobalNavigationAccess }
+    | { status: "ready"; access: GlobalNavigationAccess; singleWorkspaceId: string | null; rosterUnavailable: boolean; pathname: string }
     | { status: "unavailable" }
   >({ status: "loading" });
 
   useEffect(() => {
     let active = true;
+    let requestId = 0;
     async function loadAccess() {
+      const currentRequest = ++requestId;
       try {
         const response = await fetch("/api/auth/workspace", { cache: "no-store" });
         const access = parseGlobalNavigationAccess(await response.json());
-        if (!active) return;
+        if (!active || currentRequest !== requestId) return;
         if (!response.ok || !access) {
           setState({ status: "unavailable" });
           return;
         }
-        setState({ status: "ready", access });
+        let singleWorkspaceId: string | null = null;
+        let rosterUnavailable = false;
+        if (showSingleWorkspace && getGlobalNavigationItems(access)[0].href === "/client/global-dashboard") {
+          const rosterResponse = await fetch("/api/client/global-operations", { cache: "no-store" });
+          if (rosterResponse.ok) {
+            const roster: unknown = await rosterResponse.json();
+            if (isGlobalOperations(roster)) {
+              singleWorkspaceId = getSingleWorkspaceId(access, roster);
+              rosterUnavailable = !roster.complete;
+            } else {
+              rosterUnavailable = true;
+            }
+          } else {
+            rosterUnavailable = true;
+          }
+        }
+        if (active && currentRequest === requestId) setState({ status: "ready", access, singleWorkspaceId, rosterUnavailable, pathname });
       } catch {
-        if (active) setState({ status: "unavailable" });
+        if (active && currentRequest === requestId) setState({ status: "unavailable" });
       }
     }
+    function refresh() {
+      setState({ status: "loading" });
+      void loadAccess();
+    }
     void loadAccess();
-    return () => { active = false; };
-  }, []);
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [pathname, showSingleWorkspace]);
 
   return (
     <>
@@ -104,7 +179,11 @@ export default function GlobalNavigation({ onNavigate }: GlobalNavigationProps) 
         pathname={pathname}
         onNavigate={onNavigate}
       />
-      {state.status === "unavailable" && (
+      {showSingleWorkspace && (
+        <SingleWorkspaceNavigationLinks access={state.status === "ready" ? state.access : null}
+          workspaceId={state.status === "ready" && state.pathname === pathname ? state.singleWorkspaceId : null} onNavigate={onNavigate} />
+      )}
+      {(state.status === "unavailable" || (state.status === "ready" && state.rosterUnavailable)) && (
         <p role="status" className="px-3 py-2 text-xs text-slate-400">
           Some navigation is unavailable because access could not be verified.
         </p>

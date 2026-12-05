@@ -57,11 +57,12 @@ Module._load = function (request, parent, isMain) {
 
 const {
   getGlobalNavigationItems,
+  getSingleWorkspaceId,
   isGlobalNavigationItemActive,
   parseGlobalNavigationAccess,
 } = require("./globalNavigation.ts");
 const { canAccessConsultantRoute, canAccessWorkspace } = require("./auth/workspace.ts");
-const { GlobalNavigationLinks } = require("../components/navigation/GlobalNavigation.tsx");
+const { GlobalNavigationLinks, SingleWorkspaceNavigationLinks } = require("../components/navigation/GlobalNavigation.tsx");
 const ClientSidebar = require("../components/client/ClientSidebar.tsx").default;
 const WorkspaceSidebar = require("../components/workspace/WorkspaceSidebar.tsx").default;
 mockDrawerHooks = true;
@@ -101,7 +102,7 @@ test("administrator and operational users receive only their existing safe desti
   });
   for (const access of [manager, member]) {
     assert.deepEqual(destinations(access), {
-      Dashboard: "/client/dashboard", Workspaces: "/workspaces", Calendar: "/client/calendar",
+      Dashboard: "/client/global-dashboard", Workspaces: "/workspaces", Calendar: "/client/global-calendar",
       Reminders: null, Settings: null, Account: "/client/account",
     });
   }
@@ -142,9 +143,9 @@ test("enabled role-specific destinations remain within existing route guards", (
 
 test("unavailable items are non-interactive and active links expose aria-current", () => {
   const html = renderToStaticMarkup(React.createElement(GlobalNavigationLinks, {
-    access: member, pathname: "/client/calendar",
+    access: member, pathname: "/client/global-calendar",
   }));
-  assert.match(html, /href="\/client\/calendar"[^>]*aria-current="page"/);
+  assert.match(html, /href="\/client\/global-calendar"[^>]*aria-current="page"/);
   for (const label of ["Reminders", "Settings"]) {
     assert.match(html, new RegExp(`<span aria-disabled="true"[^>]*>.*?${label}.*?Unavailable</span></span>`));
   }
@@ -152,6 +153,35 @@ test("unavailable items are non-interactive and active links expose aria-current
   assert.equal(isGlobalNavigationItemActive("/workspaces", "/workspaces"), true);
   assert.equal(isGlobalNavigationItemActive("/workspaces-other", "/workspaces"), false);
   assert.equal(isGlobalNavigationItemActive("/client/calendar/day", "/client/calendar"), true);
+});
+
+test("single Workspace links use the server-confirmed ID and respect roles", () => {
+  const id = "65648708-cf21-4de2-855f-814256f58e88";
+  for (const role of ["client_administrator", "client_user"]) {
+    const access = { platformRoles: [], memberships: [{ role, organisationId: id }] };
+    const html = renderToStaticMarkup(React.createElement(SingleWorkspaceNavigationLinks, { access, workspaceId: id }));
+    for (const route of ["dashboard", "records", "work", "reports", "audit-history", "calendar"]) {
+      assert.ok(html.includes(`href="/client/${route}?workspace=${id}"`), route);
+    }
+    assert.equal(html.includes(`href="/client/team?workspace=${id}"`), role === "client_administrator");
+    assert.equal(renderToStaticMarkup(React.createElement(SingleWorkspaceNavigationLinks, { access, workspaceId: null })), "");
+    assert.equal(renderToStaticMarkup(React.createElement(SingleWorkspaceNavigationLinks, { access, workspaceId: "unrelated" })), "");
+  }
+  const consultant = { platformRoles: ["main_consultant"], memberships: [{ role: "client_user", organisationId: id }] };
+  assert.equal(renderToStaticMarkup(React.createElement(SingleWorkspaceNavigationLinks, { access: consultant, workspaceId: id })), "");
+});
+
+test("single Workspace mode changes when the server roster changes", () => {
+  const access = { platformRoles: [], memberships: [
+    { role: "client_user", organisationId: "a" },
+    { role: "client_user", organisationId: "b" },
+  ] };
+  const one = { complete: true, workspaces: [{ id: "a", name: "A" }], items: [], failedWorkspaces: [] };
+  assert.equal(getSingleWorkspaceId(access, one), "a");
+  assert.equal(getSingleWorkspaceId(access, { ...one, workspaces: [...one.workspaces, { id: "b", name: "B" }] }), null);
+  assert.equal(getSingleWorkspaceId(access, { ...one, complete: false }), null);
+  assert.equal(getSingleWorkspaceId(access, { ...one, workspaces: [{ id: "unrelated", name: "Other" }] }), null);
+  assert.equal(getSingleWorkspaceId({ ...access, memberships: [] }, one), null);
 });
 
 test("existing consultant and client workspace links remain separate and reachable", () => {

@@ -59,10 +59,12 @@ export default function CalendarAgendaView({ month, today, activities }: Props) 
                   <time dateTime={`${activity.date}${activity.time ? `T${activity.time}` : ""}`} className="text-xs font-semibold text-slate-600">
                     {activity.time || "All day"}
                   </time>
-                <div className="min-w-0 break-words"><ActivityTitle activity={activity} today={today} /></div>
+                <div className="min-w-0 break-words"><ActivityTitle activity={activity} today={today} />
+                  {activity.organisationName && <span className="mt-1 block text-xs text-slate-600">Workspace: {activity.organisationName}</span>}
+                </div>
                 <span className="text-xs text-slate-600">{activityTypeLabel(activity.activityType)}</span>
                 <span className="min-w-0 break-words text-xs text-slate-600" title="Related record or tracker">{activity.relatedName || "—"}</span>
-                <span className="min-w-0 break-words text-xs text-slate-600">{activity.responsiblePerson || "Unassigned"}</span>
+                <span className="min-w-0 break-words text-xs text-slate-600">{activity.responsiblePerson || (activity.organisationName ? "Not provided" : "Unassigned")}</span>
                 <span className="text-xs text-slate-600">Priority: {labelPriority(activity.priority)}</span>
                 <span className="text-xs font-semibold text-slate-800">{activityStatusLabel(activity)}</span>
               </article>

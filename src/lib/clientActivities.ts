@@ -120,7 +120,7 @@ function isValidDateKey(value: string): boolean {
     businessDateKey(value) === value;
 }
 
-function scheduledStatus(
+export function scheduledStatus(
   rawStatus: string,
   date: string,
   today: string,

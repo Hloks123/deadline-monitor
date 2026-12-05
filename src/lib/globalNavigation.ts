@@ -1,6 +1,8 @@
+import type { GlobalOperations } from "@/lib/globalOperationsSelectors";
+
 export type GlobalNavigationAccess = {
   platformRoles: string[];
-  memberships: Array<{ role: string }>;
+  memberships: Array<{ role: string; organisationId?: string }>;
 };
 
 export type GlobalNavigationItem = {
@@ -8,6 +10,17 @@ export type GlobalNavigationItem = {
   href: string | null;
   icon: string;
 };
+
+export function getSingleWorkspaceId(access: GlobalNavigationAccess, roster: GlobalOperations): string | null {
+  if (!roster.complete || roster.workspaces.length !== 1 ||
+      access.platformRoles.includes("main_consultant") ||
+      access.memberships.some(({ role }) => role === "assistant_consultant")) return null;
+  const workspace = roster.workspaces[0];
+  if (!workspace.name) return null;
+  return access.memberships.some(({ organisationId, role }) =>
+    organisationId === workspace.id && (role === "client_administrator" || role === "client_user"),
+  ) ? workspace.id : null;
+}
 
 export function parseGlobalNavigationAccess(value: unknown): GlobalNavigationAccess | null {
   if (!value || typeof value !== "object" || !("status" in value) ||
@@ -33,18 +46,18 @@ export function getGlobalNavigationItems(access: GlobalNavigationAccess | null):
   const mainConsultant = roles.includes("main_consultant");
   const administrator = roles.includes("administrator");
   const assistant = memberships.some(({ role }) => role === "assistant_consultant");
-  const client = roles.length === 0 && memberships.length === 1 &&
-    (memberships[0].role === "client_administrator" || memberships[0].role === "client_user");
+  const client = !mainConsultant && !assistant &&
+    memberships.some(({ role }) => role === "client_administrator" || role === "client_user");
   const consultantOperations = assistant && (mainConsultant || !administrator);
   const administratorDashboard = administrator && !mainConsultant;
 
   return [
-    { label: "Dashboard", href: client ? "/client/dashboard" : consultantOperations || administratorDashboard ? "/dashboard" : null, icon: "▦" },
+    { label: "Dashboard", href: client ? "/client/global-dashboard" : consultantOperations || administratorDashboard ? "/dashboard" : null, icon: "▦" },
     { label: "Workspaces", href: "/workspaces", icon: "▤" },
-    { label: "Calendar", href: client ? "/client/calendar" : consultantOperations ? "/calendar" : null, icon: "▦" },
+    { label: "Calendar", href: client ? "/client/global-calendar" : consultantOperations ? "/calendar" : null, icon: "▦" },
     { label: "Reminders", href: consultantOperations ? "/reminders" : null, icon: "♧" },
     { label: "Settings", href: mainConsultant || administrator ? "/settings" : null, icon: "⚙" },
-    { label: "Account", href: client ? "/client/account" : mainConsultant || administrator || assistant ? "/account" : null, icon: "◉" },
+    { label: "Account", href: administrator || mainConsultant || assistant ? "/account" : client ? "/client/account" : null, icon: "◉" },
   ];
 }
 
