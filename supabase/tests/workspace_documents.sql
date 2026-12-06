@@ -81,11 +81,6 @@ BEGIN
     RAISE EXCEPTION 'Upload history replay downgraded a finalized result';
   END IF;
   BEGIN
-    PERFORM public.update_workspace_document_folder('e5000000-0000-4000-8000-000000000001', root_folder, 'archive');
-    RAISE EXCEPTION 'A folder with an active child was archived';
-  EXCEPTION WHEN invalid_parameter_value THEN NULL;
-  END;
-  BEGIN
     PERFORM public.update_workspace_document_folder('e5000000-0000-4000-8000-000000000001', root_folder, 'move', NULL, child_folder);
     RAISE EXCEPTION 'Circular move was allowed';
   EXCEPTION WHEN raise_exception THEN
@@ -190,11 +185,16 @@ BEGIN
   folder_id := public.create_workspace_document_folder('e5000000-0000-4000-8000-000000000001', NULL, 'Contains document', NULL);
   PERFORM public.update_workspace_document_metadata('e5000000-0000-4000-8000-000000000001',
     'e6000000-0000-4000-8000-000000000001', folder_id, 'A', '', NULL, NULL, NULL, 'none');
-  BEGIN
-    PERFORM public.update_workspace_document_folder('e5000000-0000-4000-8000-000000000001', folder_id, 'archive');
-    RAISE EXCEPTION 'A folder with an active document was archived';
-  EXCEPTION WHEN invalid_parameter_value THEN NULL;
-  END;
+  PERFORM public.update_workspace_document_folder('e5000000-0000-4000-8000-000000000001', folder_id, 'archive');
+  IF NOT EXISTS (SELECT 1 FROM public.workspace_documents
+    WHERE id = 'e6000000-0000-4000-8000-000000000001' AND archived_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'Folder document was not archived';
+  END IF;
+  PERFORM public.update_workspace_document_folder('e5000000-0000-4000-8000-000000000001', folder_id, 'restore');
+  IF NOT EXISTS (SELECT 1 FROM public.workspace_documents
+    WHERE id = 'e6000000-0000-4000-8000-000000000001' AND archived_at IS NULL) THEN
+    RAISE EXCEPTION 'Folder document was not restored';
+  END IF;
 END;
 $test$;
 ROLLBACK TO SAVEPOINT folder_contents_test;

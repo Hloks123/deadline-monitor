@@ -27,11 +27,10 @@ require.extensions[".ts"] = (module, filename) => {
 
 const { getEffectiveClientTaskOwnerId } = require("./clientTaskSelectors.ts");
 
-test("client task owner defaults to the first active person without mutating form state", () => {
+test("client task owner remains unassigned unless explicitly selected", () => {
   assert.equal(
-    getEffectiveClientTaskOwnerId("", [{ id: "active-a" }, { id: "active-b" }]),
-    "active-a",
+    getEffectiveClientTaskOwnerId(""),
+    "",
   );
-  assert.equal(getEffectiveClientTaskOwnerId("selected", [{ id: "active-a" }]), "selected");
-  assert.equal(getEffectiveClientTaskOwnerId("", []), "");
+  assert.equal(getEffectiveClientTaskOwnerId("selected"), "selected");
 });

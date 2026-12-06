@@ -6,7 +6,8 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
+  // Upload authenticates in its route; bypass Proxy's 10 MiB body-cloning limit.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/client/documents/upload(?:/|$)|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

@@ -7,15 +7,26 @@ export async function loadDocumentList<T>(
 ): Promise<T[]> {
   const items: T[] = [];
   let offset = 0;
+  let cursor: string | null = null;
   for (;;) {
-    const response = await fetch(`/api/client/documents?workspace=${encodeURIComponent(workspace)}&kind=${kind}&offset=${offset}`, { cache: "no-store" });
+    const page = kind === "audit" ? (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "") : `&offset=${offset}`;
+    const response = await fetch(`/api/client/documents?workspace=${encodeURIComponent(workspace)}&kind=${kind}${page}`, { cache: "no-store" });
     const data: unknown = await response.json();
     if (!response.ok || !isDocumentObject(data) || !Array.isArray(data.items) || !data.items.every(valid) ||
-        !(data.nextOffset === null || (typeof data.nextOffset === "number" && data.nextOffset > offset))) {
+        (kind === "audit"
+          ? !(data.nextCursor === null || (typeof data.nextCursor === "string" && (!cursor || data.nextCursor > cursor)))
+          : !(data.nextOffset === null || (typeof data.nextOffset === "number" && data.nextOffset > offset)))) {
       throw new Error("Document information could not be loaded.");
     }
     items.push(...data.items);
+    if (kind === "audit") {
+      if (data.nextCursor === null) return items;
+      if (typeof data.nextCursor !== "string") throw new Error("Invalid audit page.");
+      cursor = data.nextCursor;
+      continue;
+    }
     if (data.nextOffset === null) return items;
+    if (typeof data.nextOffset !== "number") throw new Error("Invalid document page.");
     offset = data.nextOffset;
   }
 }

@@ -36,7 +36,7 @@ Module._load = function (request, parent, isMain) {
   }
   return originalLoad.call(this, request, parent, isMain);
 };
-const DocumentUpload = require("./DocumentUpload.tsx").default;
+const { default: DocumentUpload, bulkUploadPatch } = require("./DocumentUpload.tsx");
 Module._load = originalLoad;
 
 function find(element, predicate) {
@@ -61,8 +61,10 @@ test("duplicate review blocks upload until the user chooses a decision", () => {
   const tree = DocumentUpload({
     workspace: "39c6786d-9b20-438f-8e64-a079682a0648", folders: [],
     versions: [{ document_id: "document", original_filename: "VAT201.txt", checksum: "abc" }],
+    activeDocumentIds: ["document"],
     options: { team: [], records: [] }, createFolder: async () => "", refresh: async () => {},
   });
+
   const html = renderToStaticMarkup(tree);
   assert.match(html, /Possible duplicate/);
   assert.match(html, /SARS and Tax \/ VAT/);
@@ -70,4 +72,27 @@ test("duplicate review blocks upload until the user chooses a decision", () => {
   assert.ok(button);
   button.props.onClick();
   assert.equal(updates[1], "Choose how to handle each possible duplicate before upload.");
+});
+
+test("bulk expiry respects individual dates, including explicitly cleared dates", () => {
+  const entry = { id: "a", file: { name: "fictional.txt" }, checksum: "hash", expiryDate: "" };
+  const values = { folder: "folder", responsible: "", expiry: "2027-01-01", decision: "unchanged" };
+  assert.equal(bulkUploadPatch(entry, [entry], [], [], values).patch.expiryDate, "2027-01-01");
+  assert.equal(bulkUploadPatch({ ...entry, expiryOverride: true }, [entry], [], [], values).patch.expiryDate, undefined);
+  assert.equal(bulkUploadPatch({ ...entry, expiryDate: "2028-01-01" }, [entry], [], [], values).patch.expiryDate, undefined);
+  assert.equal(bulkUploadPatch({ ...entry, expiryDate: "2028-01-01", expiryOverride: false }, [entry], [], [], values).patch.expiryDate, "2027-01-01");
+});
+
+test("bulk duplicate choices require an unambiguous version target", () => {
+  const entry = { id: "a", file: { name: "fictional.txt" }, checksum: "hash", expiryDate: "" };
+  const values = { folder: "", responsible: "", expiry: "", decision: "version" };
+  const match = { document_id: "document", original_filename: "fictional.txt", checksum: "old-hash" };
+  assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], values).patch.documentId, "document");
+  assert.equal(bulkUploadPatch(entry, [entry], [match], [], values).needsReview, true);
+  assert.equal(bulkUploadPatch(entry, [entry], [{ ...match, checksum: "hash" }], ["document"], values).needsReview, true);
+  assert.equal(bulkUploadPatch(entry, [entry], [match, { ...match, document_id: "other" }], ["document", "other"], values).needsReview, true);
+  assert.equal(bulkUploadPatch(entry, [entry, { ...entry, id: "b" }], [], [], values).patch.decision, "choose");
+  assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], { ...values, decision: "skip" }).patch.decision, "skip");
+  assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], { ...values, decision: "new" }).patch.allowDuplicate, true);
+  assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], { ...values, decision: "choose" }).patch.decision, "choose");
 });

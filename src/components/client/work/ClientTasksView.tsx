@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { Fragment, Suspense, useState } from "react";
 import useClientWorkspaceData from "@/components/client/useClientWorkspaceData";
+import useWorkspaceHref from "@/components/client/useWorkspaceHref";
 import { useSearchParams } from "next/navigation";
 import {
   completeClientTaskOccurrence,
@@ -93,11 +94,15 @@ export default function ClientTasksView() {
 
 function ClientTasksContent() {
   const searchParams = useSearchParams();
+  const workspaceHref = useWorkspaceHref();
   const filter = searchParams.get("filter");
   const { tasks, assignedTasks, assignedTasksError, occurrences, records, team, userId, workspaceState } = useClientWorkspaceData();
   const [period, setPeriod] = useState<PeriodFilter>(() => filter === "due-today" || filter === "today" ? "today" : filter === "due-week" ? "week" : filter === "due-month" ? "month" : "all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => filter === "due-today" || filter === "today" ? "due" : filter === "overdue" ? "overdue" : filter === "blocked" ? "blocked" : filter === "completed" ? "completed" : "all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"due" | "task">("due");
+  const [expanded, setExpanded] = useState("");
+  const [showRelated, setShowRelated] = useState(true);
   const [evidence, setEvidence] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
@@ -164,7 +169,7 @@ function ClientTasksContent() {
         key: `assigned-${task.id}`,
         task: task.title,
         related: "Company task assignment",
-        person: team.find((member) => member.id === task.assigned_to)?.name || "You",
+        person: team.find((member) => member.id === task.created_by)?.name || "Coworker",
         due: task.due_date || "No due date",
         priority: task.priority[0].toUpperCase() + task.priority.slice(1),
         status: "Accepted",
@@ -181,7 +186,8 @@ function ClientTasksContent() {
     const matchesStatus = statusFilter === "all" || statusGroup(row.status, row.dueDate, today) === statusFilter;
     const matchesSearch = `${row.task} ${row.related} ${row.person} ${row.priority} ${row.status}`.toLowerCase().includes(search.trim().toLowerCase());
     return matchesPeriod && matchesStatus && matchesSearch;
-  }).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.due.localeCompare(b.due));
+  }).sort((a, b) => sort === "task" ? a.task.localeCompare(b.task) :
+    a.dueDate.localeCompare(b.dueDate) || a.due.localeCompare(b.due));
 
   function reportAction(result: boolean | undefined, success: string) {
     setMessage(result ? success : "This action could not be completed. Refresh the workspace and try again.");
@@ -205,27 +211,31 @@ function ClientTasksContent() {
               {statuses.map(([value, label]) => <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={`min-h-[38px] cursor-pointer rounded-lg border px-3 text-sm font-semibold ${statusFilter === value ? "border-teal-700 bg-teal-50 text-teal-900" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}>{label}</button>)}
             </div>
             <label className="text-sm font-semibold text-slate-700 lg:w-80">Search work<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} className="mt-1 min-h-[42px] w-full cursor-text rounded-lg border border-slate-300 px-3" placeholder="Task, record or responsible person" /></label>
+            <label>Sort <select value={sort} onChange={(event) => setSort(event.target.value === "task" ? "task" : "due")} className="rounded border border-slate-300 bg-white px-2 py-1"><option value="due">Due date</option><option value="task">Task</option></select></label>
+            <details><summary className="rounded border border-slate-300 px-3 py-2">Settings</summary>
+              <label className="block rounded border border-slate-200 bg-white p-2"><input type="checkbox" checked={showRelated} onChange={(event) => setShowRelated(event.target.checked)} /> Show related item</label>
+            </details>
           </div>
         </section>
 
         <section aria-label="Client tasks" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr>{["Task", "Related to", "Responsible person", "Due", "Priority", "Status"].map((heading) => <th key={heading} scope="col" className="px-4 py-3 font-bold">{heading}</th>)}</tr></thead>
+            <table className="dm-data-table w-full min-w-[980px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr>{["Task", "Assigned By", "Due Date", "Priority", "Status", "Next Action"].map((heading) => <th key={heading} scope="col" className="px-3 py-2 font-bold">{heading}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.map((row) => (
-                  <tr key={row.key} className="align-top">
-                    <td colSpan={6} className="p-0">
-                      <details className="group">
-                        <summary className="grid cursor-pointer list-none grid-cols-[2fr_1.5fr_1.3fr_1.2fr_.8fr_1.1fr] items-center gap-3 px-4 py-3 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600 [&::-webkit-details-marker]:hidden">
-                          <span className="font-semibold text-slate-950">{row.task}<span className="ml-2 text-xs font-normal text-slate-500">Details +</span></span>
-                          <span className="text-slate-700">{row.related}</span><span className="text-slate-700">{row.person}</span><span className="text-slate-700">{row.due}</span><span className="text-slate-700">{row.priority}</span>
-                          <span className={`w-fit rounded-full border px-2.5 py-1 text-xs font-bold ${badgeClass(row.status, row.dueDate, today)}`}>{row.status}</span>
-                        </summary>
+                  <Fragment key={row.key}>
+                    <tr className="align-middle hover:bg-slate-50">
+                      <td className="px-3 py-2 font-semibold">{row.task}{showRelated && <span className="block text-xs font-normal text-slate-500">{row.related}</span>}</td>
+                      <td className="px-3 py-2">{row.kind === "assigned" ? row.person : "—"}</td><td className="px-3 py-2">{row.due}</td><td className="px-3 py-2">{row.priority}</td>
+                      <td className="px-3 py-2"><span className={`rounded-full border px-2 py-1 text-xs font-bold ${badgeClass(row.status, row.dueDate, today)}`}>{row.status}</span></td>
+                      <td className="px-3 py-2">{row.nextAction && <span className="mr-2">{row.nextAction}</span>}<button type="button" aria-expanded={expanded === row.key} aria-label={`Actions for ${row.task}`} title={`Actions for ${row.task}`} onClick={() => setExpanded(expanded === row.key ? "" : row.key)} className="rounded border border-slate-300 hover:bg-slate-100">⋯</button></td>
+                    </tr>
+                    {expanded === row.key && <tr><td colSpan={6} className="p-0">
                         <div className="space-y-3 border-t border-slate-100 bg-slate-50 px-4 py-4">
                           {row.description && <p className="whitespace-pre-wrap text-sm text-slate-700">{row.description}</p>}
                           {row.nextAction && <p className="text-sm text-slate-700"><strong>Next action / note:</strong> {row.nextAction}</p>}
-                          {row.kind === "record" && row.recordHref && <Link href={row.recordHref} className="inline-flex min-h-[40px] items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 underline">View related record</Link>}
+                          {row.kind === "record" && row.recordHref && <Link href={workspaceHref(row.recordHref)} className="inline-flex min-h-[40px] items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 underline">View related record</Link>}
                           {row.kind === "occurrence" && row.occurrence && (() => {
                             const task = row.taskId ? taskMap.get(row.taskId) : undefined;
                             const occurrence = row.occurrence;
@@ -253,15 +263,14 @@ function ClientTasksContent() {
                             </div>
                           </div>}
                         </div>
-                      </details>
-                    </td>
-                  </tr>
+                    </td></tr>}
+                  </Fragment>
                 ))}
                 {visible.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">No work matches this period, status and search.</td></tr>}
               </tbody>
             </table>
           </div>
-          <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Select a task row to view its actions and any client-visible completion evidence. No document file upload is available.</p>
+          <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Use the actions button to view task details and available actions.</p>
         </section>
       </div>
       );

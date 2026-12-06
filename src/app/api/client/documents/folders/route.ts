@@ -66,9 +66,17 @@ export async function PATCH(request: Request) {
     new_name: body.name,
     new_parent: body.parentId,
   });
-  if (error?.code === "23505") return NextResponse.json({ error: "A folder with this name already exists." }, { status: 409 });
+  if (error?.code === "23505") return NextResponse.json({
+    error: body.operation === "restore"
+      ? "The folder cannot be restored because a folder name or template is already in use."
+      : "A folder with this name already exists.",
+  }, { status: 409 });
   if (error?.code === "42501") return NextResponse.json({ error: "Workspace access denied." }, { status: 403 });
-  if (error?.code === "22023" || error?.code === "P0001") return invalidRequest("The folder operation could not be completed.");
+  if (error?.code === "22023" || error?.code === "P0001") {
+    return invalidRequest(body.operation === "restore"
+      ? "The folder cannot be restored. Restore its originally deleted parent first and check the 30-day recovery period."
+      : "The folder operation could not be completed. Check that the folder and destination are available.");
+  }
   if (error) return safeBackendFailure();
   return NextResponse.json({ ok: true });
 }

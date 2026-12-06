@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import useClientWorkspaceData, {
   CLIENT_ASSIGNED_TASKS_UPDATED_EVENT,
   isClientAssignedTask,
@@ -9,13 +9,15 @@ import useClientWorkspaceData, {
 
 const fieldClass = "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900";
 
-export default function ClientAssignedTasks() {
+export default function ClientAssignedTasks({ mode = "manager" }: { mode?: "manager" | "inbox" }) {
   const {
   team,
   userId,
   authOrganisationId,
   assignedTasks: tasks,
   assignedTasksError,
+  role,
+  ready,
 } = useClientWorkspaceData();
   const [assignedTo, setAssignedTo] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
@@ -26,8 +28,26 @@ export default function ClientAssignedTasks() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({});
+  const [formOpen, setFormOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sort, setSort] = useState<"due" | "task">("due");
+  const [showCreator, setShowCreator] = useState(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || !formOpen) return;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, [formOpen]);
   const eligibleAssignees = team.filter((member) => member.role === "client_user");
   const selectedAssignees = assignedTo ?? [];
+  const visibleTasks = tasks.filter((task) =>
+    (mode === "manager" ? task.created_by === userId : task.assigned_to === userId && task.status === "pending_acceptance") &&
+    (statusFilter === "all" || task.status === statusFilter) &&
+    `${task.title} ${team.find((member) => member.id === task.assigned_to)?.name ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())
+  ).sort((a, b) => sort === "task" ? a.title.localeCompare(b.title) :
+    (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.title.localeCompare(b.title));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,6 +79,7 @@ export default function ClientAssignedTasks() {
       setTitle("");
       setDescription("");
       setDueDate("");
+      setFormOpen(false);
       setNotice(`Task assigned to ${selectedAssignees.length} user${selectedAssignees.length === 1 ? "" : "s"}. Each can accept or reject independently.`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "The task could not be assigned.");
@@ -104,15 +125,30 @@ export default function ClientAssignedTasks() {
     }
   }
 
+  if (mode === "manager" && (!ready || role !== "client_administrator")) {
+    return <p role="status">{ready ? "Company task assignments are available to Workspace Managers only." : "Loading Workspace access…"}</p>;
+  }
+
   return (
     <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-950">Company task assignments</h2>
-        <p className="mt-1 text-sm text-slate-600">Assign a task to one or more active users. Each person receives an independent assignment; only you and each assigned user can see their copy.</p>
+        <h2 className="text-xl font-bold text-slate-950">{mode === "manager" ? "Company task assignments" : "Pending assignments"}</h2>
+        {mode === "manager" && <p className="mt-1 text-sm text-slate-600">Assignments you created. Each assigned user receives an independent task.</p>}
       </div>
       {(error || assignedTasksError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error || assignedTasksError}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
-      <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
+      {mode === "manager" && <div className="flex flex-wrap items-end gap-2">
+        <button type="button" className="rounded bg-teal-700 px-3 py-2 font-semibold text-white" onClick={() => setFormOpen(true)}>Assign Task</button>
+        <label>Search <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} className="rounded border border-slate-300 px-2 py-1" /></label>
+        <label>Filter <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded border border-slate-300 px-2 py-1"><option value="all">All statuses</option><option value="pending_acceptance">Pending</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option></select></label>
+        <label>Sort <select value={sort} onChange={(event) => setSort(event.target.value === "task" ? "task" : "due")} className="rounded border border-slate-300 px-2 py-1"><option value="due">Due date</option><option value="task">Task</option></select></label>
+        <details><summary className="rounded border border-slate-300 px-2 py-1">Settings</summary><label><input type="checkbox" checked={showCreator} onChange={(event) => setShowCreator(event.target.checked)} /> Show creator</label></details>
+      </div>}
+      {mode === "manager" && formOpen && <dialog ref={dialog} className="dm-explorer-dialog" aria-label="Assign task" onCancel={(event) => { event.preventDefault(); setFormOpen(false); }}>
+      <header className="dm-dialog-header"><h2>Assign Task</h2><button type="button" aria-label="Close Assign Task" title="Close" onClick={() => setFormOpen(false)}>×</button></header>
+      <div className="dm-dialog-body">
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+      <form onSubmit={submit} className="mt-3 grid gap-3 md:grid-cols-2">
         <label className="text-sm font-semibold text-slate-700">Task title
           <input required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className={`${fieldClass} mt-1`} />
         </label>
@@ -162,25 +198,24 @@ export default function ClientAssignedTasks() {
         </label>
         <div><button disabled={busy || eligibleAssignees.length === 0} type="submit" className="min-h-11 rounded-lg bg-teal-700 px-5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Assign task</button></div>
       </form>
+      </div></dialog>}
 
-      <div className="space-y-3">
-        {tasks.map((task) => {
+      <div className="overflow-x-auto">
+        <table className="dm-data-table w-full min-w-[700px] text-left">
+        <thead><tr>{["Task", mode === "manager" ? "Assigned To" : "Assigned By", "Due Date", "Priority", "Status", "Actions"].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+        <tbody>
+        {visibleTasks.map((task) => {
           const creator = team.find((member) => member.id === task.created_by);
           const assignee = team.find((member) => member.id === task.assigned_to);
           const assignedToCurrentUser = task.assigned_to === userId;
           const createdByCurrentUser = task.created_by === userId;
           return (
-            <article key={task.id} className="rounded-lg border border-slate-200 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold text-slate-950">{task.title}</h3>
-                  {task.description && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{task.description}</p>}
-                  <p className="mt-2 text-xs text-slate-500">
-                    From {creator?.name || "Coworker"} · To {assignee?.name || "Coworker"} · {task.due_date || "No due date"} · {task.priority}
-                  </p>
-                </div>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold capitalize text-slate-700">{task.status.replaceAll("_", " ")}</span>
-              </div>
+            <tr key={task.id} className="align-top">
+              <td><span className="font-semibold">{task.title}</span>{showCreator && <span className="block text-xs text-slate-500">From {creator?.name || "Coworker"}</span>}</td>
+              <td>{(mode === "manager" ? assignee?.name : creator?.name) || "Coworker"}</td><td>{task.due_date || "No due date"}</td><td>{task.priority}</td>
+              <td>{task.status.replaceAll("_", " ")}</td>
+              <td><details><summary aria-label={`Actions for ${task.title}`} title={`Actions for ${task.title}`} className="rounded border border-slate-300 px-2">⋯</summary>
+              {task.description && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{task.description}</p>}
               {task.response_note && <p className="mt-2 text-sm text-slate-600">Response: {task.response_note}</p>}
               {assignedToCurrentUser && task.status === "pending_acceptance" && (
                 <div className="mt-3 space-y-2">
@@ -220,10 +255,12 @@ export default function ClientAssignedTasks() {
                   </select>
                 </label>
               )}
-            </article>
+              </details></td>
+            </tr>
           );
         })}
-        {tasks.length === 0 && !error && !assignedTasksError && <p className="text-sm text-slate-500">No company tasks have been assigned to you or created by you.</p>}
+        {visibleTasks.length === 0 && !error && !assignedTasksError && <tr><td colSpan={6} className="text-sm text-slate-500">No matching assignments.</td></tr>}
+        </tbody></table>
       </div>
     </section>
   );

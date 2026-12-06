@@ -45,6 +45,8 @@ function ClientRecordsContent() {
   const records = useMemo(() => canAccessRecords && workspaceRecords?.workspaceId === authOrganisationId
     ? workspaceRecords.records : [], [canAccessRecords, workspaceRecords, authOrganisationId]);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"expiry" | "name">("expiry");
+  const [showSecondaryCategory, setShowSecondaryCategory] = useState(true);
   const [quickFilter, setQuickFilter] = useState(() => {
     if (initialFilter === "expired") return "expired";
     if (initialFilter === "due-week") return "7";
@@ -75,7 +77,9 @@ function ClientRecordsContent() {
         : deepLinkFilter === "due-soon" ? status === "Due soon"
         : status === "Expired" || status === "Due soon" || status === "Awaiting client" || status === "Awaiting confirmation" || daysUntil(record.followUp) <= 0);
     return matchesQuickFilter && matchesDeepLink && `${record.name} ${record.referenceNumber || ""} ${record.category} ${record.category2} ${record.nextAction || ""}`.toLowerCase().includes(search.trim().toLowerCase());
-  }), [records, deepLinkFilter, quickFilter, search]);
+  }).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) :
+    (a.expiryDate || "9999").localeCompare(b.expiryDate || "9999") || a.name.localeCompare(b.name)),
+  [records, deepLinkFilter, quickFilter, search, sort]);
 
   return (
     <ClientWorkspaceShell title="My Records">
@@ -90,14 +94,23 @@ function ClientRecordsContent() {
         {canAccessRecords && workspaceRecords?.workspaceId === authOrganisationId && workspaceRecords.error && (
           <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">{workspaceRecords.error}</p>
         )}
-        <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Filter records">
-          {quickFilters.map(([value, label]) => <button key={value} type="button" aria-pressed={quickFilter === value} onClick={() => { setQuickFilter(value); setDeepLinkFilter(null); }} className={`min-h-[40px] shrink-0 rounded-full border px-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${quickFilter === value ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{label}</button>)}
+        <div className="flex flex-wrap items-center gap-2" aria-label="Record controls">
+          <label>Filter <select value={quickFilter} onChange={(event) => { setQuickFilter(event.target.value); setDeepLinkFilter(null); }} className="rounded border border-slate-300 bg-white px-2 py-1">
+            {quickFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          {deepLinkFilter && <button type="button" className="rounded border border-slate-300 bg-white" onClick={() => { setDeepLinkFilter(null); setQuickFilter("all"); }}>Clear linked filter</button>}
+          <label>Sort <select value={sort} onChange={(event) => setSort(event.target.value === "name" ? "name" : "expiry")} className="rounded border border-slate-300 bg-white px-2 py-1">
+            <option value="expiry">Expiry</option><option value="name">Name</option>
+          </select></label>
+          <details className="relative"><summary className="rounded border border-slate-300 bg-white px-3 py-2">Settings</summary>
+            <label className="block rounded border border-slate-200 bg-white p-2"><input type="checkbox" checked={showSecondaryCategory} onChange={(event) => setShowSecondaryCategory(event.target.checked)} /> Show secondary category</label>
+          </details>
         </div>
         <section aria-label="My monitored records" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="hidden grid-cols-[2fr_1fr_1fr_1.2fr_1fr_1fr_1.5fr] gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs font-bold uppercase tracking-wide text-slate-500 lg:grid">
-            <span>Record</span><span>Category</span><span>Expiry</span><span>Days remaining</span><span>Status</span><span>Risk</span><span>Next action</span>
-          </div>
-          <div className="divide-y divide-slate-200">
+          <div className="overflow-x-auto">
+          <table className="dm-data-table w-full min-w-[850px] text-left">
+            <thead><tr>{["Record", "Category", "Expiry", "Days Remaining", "Status", "Risk", "Next Action"].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-200">
             {visible.map((record) => {
               const status = calculateStatus(record);
               const daysRemaining = daysUntil(record.expiryDate);
@@ -115,22 +128,24 @@ function ClientRecordsContent() {
                 : status === "Due soon" ? "Review upcoming expiry"
                 : record.followUp ? `Follow-up ${record.followUp}` : "No action due";
               return (
-                <Link key={record.id} href={workspaceHref(`/client/records/${record.id}`)} className="grid cursor-pointer gap-2 p-4 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal-600 lg:grid-cols-[2fr_1fr_1fr_1.2fr_1fr_1fr_1.5fr] lg:items-center lg:gap-3 lg:px-5">
-                  <span><span className="block text-xs font-semibold uppercase text-slate-500 lg:hidden">Record</span><span className="font-semibold text-slate-950">{record.name}</span></span>
-                  <span className="text-sm text-slate-700"><span className="mr-2 text-xs font-semibold uppercase text-slate-500 lg:hidden">Category · </span>{record.category} · {record.category2}</span>
-                  <span className="text-sm text-slate-700"><span className="mr-2 text-xs font-semibold uppercase text-slate-500 lg:hidden">Expiry · </span>{record.expiryDate || "Not set"}</span>
-                  <span className={`w-fit rounded-full border px-2.5 py-1 text-xs font-bold ${!Number.isFinite(daysRemaining) ? "border-slate-200 bg-slate-100 text-slate-700" : daysRemaining < 0 ? "border-red-200 bg-red-50 text-red-800" : daysRemaining <= 7 ? "border-orange-200 bg-orange-50 text-orange-900" : daysRemaining <= 30 ? "border-amber-200 bg-amber-50 text-amber-900" : daysRemaining <= 90 ? "border-yellow-200 bg-yellow-50 text-yellow-900" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}><span className="mr-2 text-xs font-semibold uppercase text-slate-500 lg:hidden">Days remaining · </span>{daysLabel}</span>
-                  <span className={`w-fit rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass}`}><span className="mr-2 text-xs font-semibold uppercase lg:hidden">Status · </span>{status}</span>
-                  <span className="text-sm text-slate-700"><span className="mr-2 text-xs font-semibold uppercase text-slate-500 lg:hidden">Risk · </span>{record.risk}</span>
-                  <span className="text-sm text-teal-800"><span className="mr-2 text-xs font-semibold uppercase text-slate-500 lg:hidden">Next action · </span>{nextAction}</span>
-                </Link>
+                <tr key={record.id}>
+                  <td><Link href={workspaceHref(`/client/records/${record.id}`)} className="font-semibold text-teal-800 underline hover:text-teal-950">{record.name}</Link></td>
+                  <td>{record.category}{showSecondaryCategory && record.category2 ? ` · ${record.category2}` : ""}</td>
+                  <td>{record.expiryDate || "Not set"}</td>
+                  <td>{daysLabel}</td>
+                  <td><span className={`rounded-full border px-2 py-1 text-xs font-bold ${statusClass}`}>{status}</span></td>
+                  <td>{record.risk}</td>
+                  <td>{nextAction}</td>
+                </tr>
               );
             })}
             {canAccessRecords && workspaceRecords?.workspaceId !== authOrganisationId ? (
-              <p role="status" className="p-8 text-center text-slate-500">Loading records...</p>
+              <tr><td colSpan={7} role="status" className="p-8 text-center text-slate-500">Loading records...</td></tr>
             ) : visible.length === 0 && !(canAccessRecords && workspaceRecords?.error) && (
-              <p className="p-8 text-center text-slate-500">{records.length === 0 ? "No records are available for this organisation." : "No records match this filter or search."}</p>
+              <tr><td colSpan={7} className="p-8 text-center text-slate-500">{records.length === 0 ? "No records are available for this organisation." : "No records match this filter or search."}</td></tr>
             )}
+            </tbody>
+          </table>
           </div>
         </section>
       </div>

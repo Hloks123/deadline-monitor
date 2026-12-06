@@ -203,7 +203,7 @@ export default function ClientTaskForm({
     useState<TaskFormValues>(
       createInitialValues()
     );
-  const ownerId = getEffectiveClientTaskOwnerId(values.ownerId, activePeople);
+  const ownerId = getEffectiveClientTaskOwnerId(values.ownerId);
 
   const [error, setError] =
     useState("");
@@ -239,13 +239,6 @@ export default function ClientTaskForm({
     if (!values.name.trim()) {
       setError(
         "Task name is required."
-      );
-      return;
-    }
-
-    if (!ownerId) {
-      setError(
-        "Select a responsible person."
       );
       return;
     }
@@ -485,9 +478,8 @@ export default function ClientTaskForm({
       </label>
 
       <label className="text-sm font-semibold text-slate-700">
-        Responsible person
+        Owner (optional)
         <select
-          required
           value={ownerId}
           onChange={(event) =>
             setValues({
@@ -499,7 +491,7 @@ export default function ClientTaskForm({
           className={fieldClass}
         >
           <option value="">
-            Select a responsible person
+            No owner
           </option>
 
           {activePeople.map(
@@ -980,8 +972,7 @@ export default function ClientTaskForm({
 
       {activePeople.length === 0 && (
         <p className="text-sm text-amber-800 sm:col-span-2">
-          No active responsible people are
-          available for this organisation.
+          No active owners are available. You can create this task without an owner.
         </p>
       )}
     </form>

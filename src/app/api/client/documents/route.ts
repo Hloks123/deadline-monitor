@@ -19,7 +19,10 @@ export async function GET(request: Request) {
   const workspace = query.get("workspace");
   const kind = query.get("kind");
   const offsetText = query.get("offset") ?? "0";
-  if (!kind || !Object.hasOwn(tables, kind) || !/^\d+$/.test(offsetText) ||
+  const cursor = query.get("cursor");
+  if (!kind || !Object.hasOwn(tables, kind) ||
+      (kind === "audit" ? (query.has("offset") || (cursor !== null && !validDocumentId(cursor))) : cursor !== null) ||
+      !/^\d+$/.test(offsetText) ||
       !Number.isSafeInteger(Number(offsetText)) || Number(offsetText) > 1000000) {
     return invalidRequest("Choose a valid document list.");
   }
@@ -27,6 +30,17 @@ export async function GET(request: Request) {
   if ("response" in access) return access.response;
   const table = tables[kind as keyof typeof tables];
   const offset = Number(offsetText);
+  if (kind === "audit") {
+    let audit = access.supabase.from("workspace_document_audit_events")
+      .select("*").eq("organisation_id", access.workspace).order("id");
+    if (cursor) audit = audit.gt("id", cursor);
+    const { data, error } = await audit.limit(101);
+    if (error) return safeBackendFailure();
+    const items = data.slice(0, 100);
+    return NextResponse.json({ items, nextCursor: data.length > 100 ? items[items.length - 1].id : null }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
   let list = access.supabase.from(table)
     .select("*", { count: "exact" }).eq("organisation_id", access.workspace)
     .order(kind === "links" ? "document_id" : "id");

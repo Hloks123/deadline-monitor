@@ -320,16 +320,12 @@ useEffect(() => {
     setTrackerTab("active");
     setTrackerEdit(undefined);
 
-    setTrackerValues(
-      emptyTracker(
-        state.people[0]?.id || ""
-      )
-    );
+    setTrackerValues(emptyTracker());
 
     setShowTrackerForm(true);
   }, 0);
   return () => window.clearTimeout(timer);
-}, [createSignal, state.people]);
+}, [createSignal]);
   const currentTracker =
     state.trackers.find(
       (tracker) =>
@@ -901,10 +897,7 @@ useEffect(() => {
                     );
 
                     setTrackerValues({
-                      ...emptyTracker(
-                        state.people[0]
-                          ?.id || ""
-                      ),
+                      ...emptyTracker(),
                       name: template.name,
                       description:
                         template.description,
@@ -1106,7 +1099,6 @@ useEffect(() => {
               <label className="text-sm font-semibold">
                 Owner
                 <select
-                  required
                   value={
                     trackerValues.ownerId
                   }
@@ -1123,8 +1115,7 @@ useEffect(() => {
                   }
                 >
                   <option value="">
-                    Select a responsible
-                    person
+                    No owner
                   </option>
 
                   {state.people
@@ -1362,7 +1353,6 @@ useEffect(() => {
                 <label className="text-sm font-semibold">
                   Responsible person
                   <select
-                    required
                     value={
                       itemValues.responsiblePersonId
                     }
@@ -1381,8 +1371,7 @@ useEffect(() => {
                     }
                   >
                     <option value="">
-                      Select a responsible
-                      person
+                      Unassigned
                     </option>
 
                     {state.people
@@ -1813,11 +1802,7 @@ useEffect(() => {
                       );
 
                       setItemValues(
-                        emptyItem(
-                          selectedTracker,
-                          state.people[0]
-                            ?.id || ""
-                        )
+                        emptyItem(selectedTracker)
                       );
 
                       setShowItemForm(
@@ -2038,7 +2023,7 @@ useEffect(() => {
                             }{" "}
                             ·{" "}
                             {
-                              item.responsiblePersonName
+                              item.responsiblePersonName || "Unassigned"
                             }{" "}
                             · Due{" "}
                             {

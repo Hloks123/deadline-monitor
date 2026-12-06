@@ -287,7 +287,7 @@ export function saveWorkTracker(input: Omit<WorkTracker, "id" | "organisationId"
   if (!input.name.trim()) return { success: false as const, message: "Tracker name is required." };
   if (!validDate(input.startDate) || !validDate(input.endDate)) return { success: false as const, message: "Enter valid tracker start and end dates." };
   if (input.startDate > input.endDate) return { success: false as const, message: "Tracker start date cannot be after its end date." };
-  if (!state.people.some((person) => person.id === input.ownerId && person.active)) return { success: false as const, message: "Choose an active owner from this organisation." };
+  if (input.ownerId && !state.people.some((person) => person.id === input.ownerId && person.active)) return { success: false as const, message: "Choose an active owner from this organisation." };
   const now = new Date().toISOString();
   const tracker: WorkTracker = {
     ...input,
@@ -322,7 +322,7 @@ export function saveChecklistItem(input: Omit<ChecklistItem, "id" | "organisatio
   const person = state.people.find((item) => item.id === input.responsiblePersonId && item.active);
   if (!tracker || tracker.status === "Archived") return { success: false as const, message: "Choose an active tracker in this organisation." };
   if (!input.task.trim()) return { success: false as const, message: "Task or deliverable is required." };
-  if (!person) return { success: false as const, message: "Choose an active responsible person." };
+  if (input.responsiblePersonId && !person) return { success: false as const, message: "Choose an active responsible person." };
   if (input.status !== "Awaiting Confirmation" && !validDate(input.targetDate)) return { success: false as const, message: "Enter a valid target date." };
   if (input.targetDate && !validDate(input.targetDate)) return { success: false as const, message: "Enter a valid target date." };
   if (input.responsibleEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.responsibleEmail)) return { success: false as const, message: "Enter a valid responsible-person email address." };
@@ -337,8 +337,8 @@ export function saveChecklistItem(input: Omit<ChecklistItem, "id" | "organisatio
     id: existing?.id || makeId("item"),
     organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
     task: input.task.trim(),
-    responsiblePersonName: person.name,
-    responsibleEmail: input.responsibleEmail?.trim() || person.email,
+    responsiblePersonName: person?.name || "",
+    responsibleEmail: person ? input.responsibleEmail?.trim() || person.email : undefined,
     progressNotes: input.progressNotes?.trim() || undefined,
     nextAction: input.nextAction?.trim() || undefined,
     createdAt: existing?.createdAt || now,

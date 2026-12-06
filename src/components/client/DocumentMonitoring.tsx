@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { clientBusinessToday } from "@/lib/clientWorkspaceSelectors";
 import { getDocumentExpiry, type DocumentRenewalStatus } from "@/lib/documents/documentExpiry";
 import { isDocumentObject as object, loadDocumentList, updateWorkspaceDocument } from "@/lib/documents/clientData";
+import { isDocumentAuditEvent, type DocumentAuditEvent } from "@/lib/documents/workspaceAudit";
 import DocumentUpload, { loadDocumentOptions, type Named } from "./DocumentUpload";
 
-type Document = {
+export type Document = {
   id: string;
   folder_id: string | null;
   display_name: string;
@@ -19,10 +20,10 @@ type Document = {
 };
 type Version = { id: string; document_id: string; version_number: number; original_filename: string; checksum: string; content_type: string; uploaded_by: string };
 type Requirement = { id: string; name: string; document_id: string | null };
-type Audit = { id: string; actor_id: string; entity_type: string; entity_id: string; action: string; created_at: string };
+type Audit = DocumentAuditEvent;
 type RecordLink = { document_id: string; record_id: string };
 type UploadResult = { id: string; batch_id: string; original_filename: string; status: string; version_id: string | null; updated_at: string; error_code: string | null };
-type Folder = { id: string; parent_id: string | null; name: string; template_key: string | null; archived_at: string | null };
+export type Folder = { id: string; parent_id: string | null; name: string; template_key: string | null; archived_at: string | null };
 type Lists = { documents: Document[]; versions: Version[]; requirements: Requirement[]; audit: Audit[]; links: RecordLink[]; uploadResults: UploadResult[]; options: { team: Named[]; records: Named[] } };
 
 function nullableString(value: unknown): value is string | null {
@@ -43,11 +44,6 @@ function isVersion(value: unknown): value is Version {
 function isRequirement(value: unknown): value is Requirement {
   return object(value) && typeof value.id === "string" && typeof value.name === "string" && nullableString(value.document_id);
 }
-function isAudit(value: unknown): value is Audit {
-  return object(value) && typeof value.id === "string" && typeof value.actor_id === "string" &&
-    typeof value.entity_type === "string" && typeof value.entity_id === "string" &&
-    typeof value.action === "string" && typeof value.created_at === "string";
-}
 function isRecordLink(value: unknown): value is RecordLink {
   return object(value) && typeof value.document_id === "string" && typeof value.record_id === "string";
 }
@@ -56,7 +52,7 @@ function isUploadResult(value: unknown): value is UploadResult {
     typeof value.original_filename === "string" && typeof value.status === "string" &&
     nullableString(value.version_id) && typeof value.updated_at === "string" && nullableString(value.error_code);
 }
-function DocumentEditor({ document, folders, team, busy, save, cancel }: {
+export function DocumentEditor({ document, folders, team, busy, save, cancel }: {
   document: Document; folders: Folder[]; team: Named[]; busy: boolean;
   save: (operation: object) => Promise<boolean>; cancel: () => void;
 }) {
@@ -95,10 +91,11 @@ function DocumentEditor({ document, folders, team, busy, save, cancel }: {
   </form>;
 }
 
-export default function DocumentMonitoring({ workspace, folders, createFolder, refreshFolders }: {
+export default function DocumentMonitoring({ workspace, folders, createFolder, refreshFolders, includeUpload = true }: {
   workspace: string; folders: Folder[];
   createFolder: (name: string, parent: string | null, template: string | null) => Promise<string>;
   refreshFolders: () => Promise<void>;
+  includeUpload?: boolean;
 }) {
   const [lists, setLists] = useState<Lists | null>(null);
   const [error, setError] = useState("");
@@ -120,7 +117,7 @@ export default function DocumentMonitoring({ workspace, folders, createFolder, r
   const load = useCallback(async () => {
     const [documents, versions, requirements, audit, links, uploadResults, options] = await Promise.all([
       loadDocumentList(workspace, "documents", isDocument), loadDocumentList(workspace, "versions", isVersion),
-      loadDocumentList(workspace, "requirements", isRequirement), loadDocumentList(workspace, "audit", isAudit),
+      loadDocumentList(workspace, "requirements", isRequirement), loadDocumentList(workspace, "audit", isDocumentAuditEvent),
       loadDocumentList(workspace, "links", isRecordLink), loadDocumentList(workspace, "results", isUploadResult),
       loadDocumentOptions(workspace),
     ]);
@@ -163,8 +160,8 @@ export default function DocumentMonitoring({ workspace, folders, createFolder, r
     <h2 className="text-lg font-bold">Document monitoring</h2>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
     {!lists ? <p>Loading document monitoring...</p> : <>
-      <DocumentUpload workspace={workspace} folders={folders} versions={lists.versions} options={lists.options}
-        createFolder={createFolder} refresh={async () => { await Promise.all([load(), refreshFolders()]); }} />
+      {includeUpload && <DocumentUpload workspace={workspace} folders={folders} versions={lists.versions} activeDocumentIds={lists.documents.filter((document) => !document.archived_at).map((document) => document.id)} options={lists.options}
+        createFolder={createFolder} refresh={async () => { await Promise.all([load(), refreshFolders()]); }} />}
       <div className="flex flex-wrap gap-2">
         <label>Search <input className={input} type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label>Folder <select className={input} value={folder} onChange={(event) => setFolder(event.target.value)}>
@@ -193,7 +190,7 @@ export default function DocumentMonitoring({ workspace, folders, createFolder, r
         const expiry = state(document);
         const versions = lists.versions.filter((version) => version.document_id === document.id).sort((a, b) => b.version_number - a.version_number);
         return <li key={document.id} className="space-y-2 py-3">
-          <p className="font-semibold">{document.display_name} · {document.category || "Uncategorised"}</p>
+          <p className="font-semibold">{document.display_name} · {document.category || "Uncategorised"}{document.archived_at ? " · Deleted" : ""}</p>
           <p className="text-sm">Expiry: {document.expiry_date ?? "Not set (review needed)"} · {expiry.status.replaceAll("_", " ")}
             {document.renewal_status === "pending" ? " · Renewal pending" : ""}</p>
           <ul>{versions.map((version) => <li key={version.id}>
@@ -218,7 +215,7 @@ export default function DocumentMonitoring({ workspace, folders, createFolder, r
               <option key={record.id} value={record.id}>{record.name}</option>)}</select></label>}
           <button className={button} disabled={busy} onClick={() => void run({
             operation: document.archived_at ? "restore" : "archive", documentId: document.id,
-          })}>{document.archived_at ? "Restore within 30 days" : "Archive"}</button>
+          })}>{document.archived_at ? "Restore within 30 days" : "Delete"}</button>
           {!document.archived_at && <button className={button} disabled={busy} onClick={() => setEditing(document.id)}>Edit details</button>}
           {editing === document.id && !document.archived_at && <DocumentEditor document={document} folders={folders} team={lists.options.team}
             busy={busy} save={run} cancel={() => setEditing("")} />}
@@ -250,7 +247,7 @@ export default function DocumentMonitoring({ workspace, folders, createFolder, r
       })}</ul>
       <details><summary className="cursor-pointer font-bold">Document and folder audit history</summary>
         <ul className="divide-y divide-slate-100">{[...lists.audit].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((event) =>
-          <li className="py-2 text-sm" key={event.id}>{event.created_at} · {event.entity_type} {event.entity_id} · {event.action} · Actor {event.actor_id}</li>)}</ul>
+          <li className="py-2 text-sm" key={event.id}>{event.created_at} · {event.entity_type} {event.entity_id} · {event.action === "archive" || event.action === "archived" ? "Deleted" : event.action === "restore" || event.action === "restored" ? "Restored" : event.action} · Actor {event.actor_id}</li>)}</ul>
       </details>
       <details><summary className="cursor-pointer font-bold">Bulk upload history</summary>
         <ul className="divide-y divide-slate-100">{[...lists.uploadResults].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((item) =>

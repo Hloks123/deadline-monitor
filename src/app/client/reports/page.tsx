@@ -193,20 +193,20 @@ function filterOptions(rows: string[], selected: string) {
     .sort((left, right) => left.localeCompare(right));
 }
 
-function categoryColor(category: ReportCategory, reportId: string) {
-  if (reportId === "overdue-work") return "border-red-200 bg-red-50 text-red-800";
-  if (category === "Tasks & Work") return "border-blue-200 bg-blue-50 text-blue-800";
-  if (category === "Records & Expiry") return "border-orange-200 bg-orange-50 text-orange-900";
-  if (category === "Calendar") return "border-violet-200 bg-violet-50 text-violet-800";
-  if (category === "History") return "border-green-200 bg-green-50 text-green-800";
-  return "border-teal-200 bg-teal-50 text-teal-800";
+export default function ClientReportsPage() {
+  const [revision, setRevision] = useState(0);
+  return <ReportsContent key={revision} refresh={() => setRevision((value) => value + 1)} />;
 }
 
-export default function ClientReportsPage() {
+function ReportsContent({ refresh }: { refresh: () => void }) {
   const data = useClientWorkspaceData();
   const today = currentDate();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof categories)[number]>("All Reports");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [recentOnly, setRecentOnly] = useState(false);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [sort, setSort] = useState("default");
   const [selectedId, setSelectedId] = useState("");
   const favoriteSnapshot = useSyncExternalStore(subscribeToFavoriteChanges, getFavoriteSnapshot, () => "[]");
   const [favoriteStorageError, setFavoriteStorageError] = useState("");
@@ -271,9 +271,11 @@ export default function ClientReportsPage() {
     const matchesCategory = category === "All Reports" || report.category === category;
     const searchText = `${report.title} ${report.description} ${report.category}`.toLocaleLowerCase();
     const searchTerms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    return matchesCategory && searchTerms.every((term) => searchText.includes(term));
-  }), [category, query]);
-  const matchingFavorites = matchingReports.filter((report) => favoriteIds.includes(report.id));
+    return matchesCategory && (!favoritesOnly || favoriteIds.includes(report.id)) &&
+      (!recentOnly || recentIds.includes(report.id)) && searchTerms.every((term) => searchText.includes(term));
+  }).sort((a, b) => sort === "name" ? a.title.localeCompare(b.title) :
+    recentOnly ? recentIds.indexOf(a.id) - recentIds.indexOf(b.id) : 0),
+  [category, query, favoritesOnly, recentOnly, favoriteIds, recentIds, sort]);
 
   const filters = useMemo(() => {
     if (!selectedReport || !baseReport) return [];
@@ -326,6 +328,7 @@ export default function ClientReportsPage() {
 
   function chooseReport(id: string) {
     setSelectedId(id);
+    setRecentIds((current) => [id, ...current.filter((item) => item !== id)].slice(0, 10));
     setPeriod("auto");
     setCustomStart(today);
     setCustomEnd(addDays(today, 30));
@@ -386,19 +389,16 @@ export default function ClientReportsPage() {
     }, 1000);
   }
 
-  function renderTable(reports: ReportLibraryItem[], sectionName: string) {
+  function renderTable(reports: ReportLibraryItem[]) {
     return (
-      <section aria-labelledby={`report-list-${sectionName}`} className="space-y-2">
-        <h2 id={`report-list-${sectionName}`} className="text-sm font-bold uppercase tracking-wide text-slate-600">{sectionName}</h2>
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+        <div className="dm-file-list-wrap rounded border border-slate-200 bg-white">
+          <table className="dm-file-list">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
               <tr>
-                <th scope="col" className="px-4 py-3">Report</th>
-                <th scope="col" className="px-4 py-3">Description</th>
-                <th scope="col" className="px-4 py-3">Category</th>
-                <th scope="col" className="px-4 py-3">Default Period</th>
-                <th scope="col" className="px-4 py-3 text-right">Action</th>
+                <th scope="col">Report</th>
+                <th scope="col">Category</th>
+                <th scope="col">Period</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -417,31 +417,36 @@ export default function ClientReportsPage() {
                       >{favoriteIds.includes(report.id) ? "★" : "☆"}</button>
                     </div>
                   </td>
-                  <td className="max-w-md px-4 py-3 text-slate-600">{report.description}</td>
-                  <td className="whitespace-nowrap px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${categoryColor(report.category, report.id)}`}>{report.category}</span></td>
-                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">{report.defaultPeriod}</td>
+                  <td className="whitespace-nowrap text-slate-700">{report.category}</td>
+                  <td className="whitespace-nowrap text-slate-700">{report.defaultPeriod}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <button type="button" onClick={() => chooseReport(report.id)} className="min-h-9 cursor-pointer rounded-lg border border-teal-700 px-3 font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">Select</button>
+                    <button type="button" onClick={() => chooseReport(report.id)} className="min-h-9 cursor-pointer rounded-lg border border-teal-700 px-3 font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">Open</button>
                   </td>
                 </tr>
               ))}
-              {reports.length === 0 && <tr><td colSpan={5} className="cursor-default px-4 py-8 text-center text-slate-600">No reports match your search and category.</td></tr>}
+              {reports.length === 0 && <tr><td colSpan={4} className="cursor-default px-4 py-8 text-center text-slate-600">{reportCatalog.length ? "No reports match your search." : "No reports are available for this Workspace."}</td></tr>}
             </tbody>
           </table>
         </div>
-      </section>
     );
   }
 
   return (
     <ClientWorkspaceShell title="Reports">
-      <main className="mx-auto w-full max-w-[1500px] space-y-5 p-4 sm:p-6 lg:p-8">
-        <header>
-          <h2 className="text-2xl font-bold text-slate-950">Reports</h2>
-          <p className="mt-1 text-sm text-slate-600">Choose a report, select the required period or filters, then print or download it.</p>
+      <main className="mx-auto w-full max-w-[1500px] space-y-3 p-4">
+        <header className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto text-xl font-bold text-slate-950">Reports{data.ready && !data.error ? ` (${reportCatalog.length} Available)` : ""}</h2>
+          <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)} className="cursor-pointer rounded border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Favourites</button>
+          <button type="button" aria-pressed={recentOnly} onClick={() => setRecentOnly(!recentOnly)} className="cursor-pointer rounded border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Recent</button>
+          <button type="button" onClick={refresh} className="cursor-pointer rounded border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Refresh</button>
+          <details className="relative"><summary className="cursor-pointer rounded border border-slate-300 px-3 py-2 text-sm">Settings</summary>
+            <label className="absolute right-0 z-10 block w-52 rounded border border-slate-200 bg-white p-3 text-sm shadow-lg">Sort reports
+              <select value={sort} onChange={(event) => setSort(event.target.value)} className="mt-1 w-full rounded border border-slate-300 p-2"><option value="default">Default order</option><option value="name">Name</option></select>
+            </label>
+          </details>
         </header>
 
-        <div className="grid gap-3 lg:grid-cols-[minmax(16rem,1fr)_auto] lg:items-end">
+        <div className="flex flex-wrap items-end gap-2">
           <label className="block text-sm font-semibold text-slate-700">
             <span className="sr-only">Search reports</span>
             <input
@@ -452,16 +457,18 @@ export default function ClientReportsPage() {
               className="min-h-11 w-full cursor-text rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700"
             />
           </label>
-          <nav aria-label="Report categories" className="flex flex-wrap gap-2">
-            {categories.map((item) => (
-              <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)} className={`min-h-10 cursor-pointer rounded-full border px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700 ${category === item ? "border-teal-700 bg-teal-50 text-teal-950" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>{item}</button>
-            ))}
-          </nav>
+          <label className="text-sm font-semibold text-slate-700">Filter
+            <select value={category} onChange={(event) => setCategory(event.target.value as (typeof categories)[number])} className="ml-2 min-h-11 rounded border border-slate-300 bg-white px-3">
+              {categories.map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
         </div>
 
         {favoriteStorageError && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{favoriteStorageError}</p>}
-        {matchingFavorites.length > 0 && renderTable(matchingFavorites, "Favourites")}
-        {renderTable(matchingReports, "All Reports")}
+        {data.error ? <p role="alert">{data.error}</p> : !data.ready ? <p role="status">Loading reports…</p> : <>
+          {(query.trim() || category !== "All Reports" || favoritesOnly || recentOnly) && <p className="text-sm text-slate-600">Showing {matchingReports.length} of {reportCatalog.length} reports</p>}
+          {renderTable(matchingReports)}
+        </>}
       </main>
 
       {selectedReport && (

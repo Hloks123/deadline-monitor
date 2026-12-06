@@ -10,6 +10,7 @@ export type PersistedUpload = {
   folderId: string;
   issueDate: string;
   expiryDate: string;
+  expiryOverride?: boolean;
   responsibleId: string;
   recordIds: string[];
   decision: "choose" | "new" | "skip" | "version";
@@ -49,11 +50,17 @@ export async function listPersistedUploads(workspaceId: string): Promise<Persist
 }
 
 export async function savePersistedUpload(entry: PersistedUpload): Promise<void> {
+  return savePersistedUploads([entry]);
+}
+
+export async function savePersistedUploads(entries: readonly PersistedUpload[]): Promise<void> {
+  if (!entries.length) return;
   const database = await openQueue();
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(storeName, "readwrite");
-      transaction.objectStore(storeName).put(entry);
+      const store = transaction.objectStore(storeName);
+      entries.forEach((entry) => store.put(entry));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(new Error("Upload progress could not be saved."));
       transaction.onabort = () => reject(new Error("Upload progress could not be saved."));

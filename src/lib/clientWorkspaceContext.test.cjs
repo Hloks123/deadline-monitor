@@ -29,13 +29,15 @@ const { resolvePrototypeClientForOrganisation } = require("./clientStore.ts");
 const {
   getClientWorkspaceOrganisation,
   getClientWorkspaceRecords,
+  getClientWorkspaceTasks,
+  getClientWorkspaceOccurrences,
 } = require("./clientWorkspace.ts");
 const {
   clearAuthenticatedClientOrganisation,
   getClientProfileStorageKey,
   setAuthenticatedClientOrganisation,
 } = require("./clientWorkspaceConstants.ts");
-const { addResponsiblePerson, getClientWorkspaceState, saveWorkTracker } = require("./clientWorkspaceStore.ts");
+const { addResponsiblePerson, getClientWorkspaceState, saveWorkTracker, saveChecklistItem, updateChecklistItem } = require("./clientWorkspaceStore.ts");
 const { addAuditEvent, getAuditEvents } = require("./recordStore.ts");
 const {
   buildOperationalWorkspaces,
@@ -193,6 +195,7 @@ test("two users in one organisation use separate browser workspaces", () => {
       reminderPreference: "In-app only",
       status: "Active",
     });
+
     assert.equal(getClientWorkspaceState().trackers.length, 1);
     addAuditEvent({
       recordId: "",
@@ -214,6 +217,72 @@ test("two users in one organisation use separate browser workspaces", () => {
     else global.window = previousWindow;
     if (previousLocalStorage === undefined) delete global.localStorage;
     else global.localStorage = previousLocalStorage;
+  }
+});
+
+test("trackers and checklist items may be unassigned without changing completion rules", () => {
+  const previousWindow = global.window;
+  const previousLocalStorage = global.localStorage;
+  const storage = new Map();
+  global.window = { dispatchEvent() {} };
+  global.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) };
+  try {
+    setAuthenticatedClientOrganisation(organisations[0], "demo-construction");
+    const trackerInput = { name: "Fictional checklist", periodType: "Weekly tracker", startDate: "2026-01-01",
+      endDate: "2026-01-07", ownerId: "", reminderPreference: "In-app only", status: "Active" };
+    const tracker = saveWorkTracker(trackerInput);
+    assert.equal(tracker.success, true);
+    assert.equal(tracker.tracker.ownerId, "");
+    assert.equal(saveWorkTracker({ ...trackerInput, ownerId: "unknown" }).success, false);
+
+    const input = { trackerId: tracker.tracker.id, task: "Fictional task", responsiblePersonId: "",
+      targetDate: "2026-01-05", status: "Not Started", priority: "Medium", reminderPreference: "In-app only" };
+    const item = saveChecklistItem(input);
+    assert.equal(item.success, true);
+    assert.equal(item.item.responsiblePersonId, "");
+    assert.equal(item.item.responsiblePersonName, "");
+    assert.equal(saveChecklistItem({ ...input, responsiblePersonId: "unknown" }).success, false);
+    assert.equal(updateChecklistItem(item.item.id, "Completed").success, false);
+    assert.equal(updateChecklistItem(item.item.id, "Completed", "Fictional evidence").success, true);
+    assert.equal(getClientWorkspaceState().items[0].completionEvidence, "Fictional evidence");
+  } finally {
+    clearAuthenticatedClientOrganisation();
+    if (previousWindow === undefined) delete global.window; else global.window = previousWindow;
+    if (previousLocalStorage === undefined) delete global.localStorage; else global.localStorage = previousLocalStorage;
+  }
+});
+
+test("legacy work reads remain scoped to the current browser profile and Workspace", () => {
+  const previousWindow = global.window;
+  const previousLocalStorage = global.localStorage;
+  const storage = new Map();
+  global.window = { dispatchEvent() {} };
+  global.localStorage = { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) };
+  const firstUser = { ...organisations[0], userId: "first-user" };
+  const secondUser = { ...organisations[0], userId: "second-user" };
+  try {
+    setAuthenticatedClientOrganisation(firstUser, "demo-construction");
+    const tasks = [
+      { id: "shared", organisationId: "demo-construction", clientVisible: true, status: "active" },
+      { id: "consultant-only", organisationId: "demo-construction", clientVisible: false, status: "active" },
+      { id: "other-workspace", organisationId: "sample-logistics", clientVisible: true, status: "active" },
+    ];
+    storage.set(getClientProfileStorageKey("docmon_recurring_tasks_v1"), JSON.stringify(tasks));
+    storage.set(getClientProfileStorageKey("docmon_recurring_occurrences_v1"), JSON.stringify(tasks.map((task) => ({
+      id: `occ-${task.id}`, recurringTaskId: task.id, organisationId: task.organisationId,
+    }))));
+    assert.deepEqual(getClientWorkspaceTasks().map((task) => task.id), ["shared"]);
+    assert.deepEqual(getClientWorkspaceOccurrences().map((item) => item.id), ["occ-shared"]);
+    setAuthenticatedClientOrganisation(secondUser, "demo-construction");
+    assert.deepEqual(getClientWorkspaceTasks(), []);
+    assert.deepEqual(getClientWorkspaceOccurrences(), []);
+    setAuthenticatedClientOrganisation(firstUser, "sample-logistics");
+    assert.deepEqual(getClientWorkspaceTasks().map((task) => task.id), ["other-workspace"]);
+    assert.deepEqual(getClientWorkspaceOccurrences().map((item) => item.id), ["occ-other-workspace"]);
+  } finally {
+    clearAuthenticatedClientOrganisation();
+    if (previousWindow === undefined) delete global.window; else global.window = previousWindow;
+    if (previousLocalStorage === undefined) delete global.localStorage; else global.localStorage = previousLocalStorage;
   }
 });
 

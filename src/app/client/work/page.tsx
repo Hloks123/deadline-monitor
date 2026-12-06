@@ -1,12 +1,15 @@
 "use client";
 import ClientTaskForm from "@/components/client/work/ClientTaskForm";
-import { useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
 import ClientTasksView from "@/components/client/work/ClientTasksView";
 import ClientChecklistsView from "@/components/client/work/ClientChecklistsView";
 import ClientRecurringView from "@/components/client/work/ClientRecurringView";
 import ClientCompletedView from "@/components/client/work/ClientCompletedView";
 import ClientAssignedTasks from "@/components/client/work/ClientAssignedTasks";
+import useClientWorkspaceData from "@/components/client/useClientWorkspaceData";
+import useWorkspaceHref from "@/components/client/useWorkspaceHref";
+import Link from "next/link";
 
 type WorkTab =
   | "tasks"
@@ -36,7 +39,26 @@ const tabs: Array<{
   },
 ];
 
-export default function ClientWorkPage() {
+function NewTaskDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
+  return <dialog ref={ref} className="dm-explorer-dialog" aria-label="New task" onCancel={(event) => {
+    event.preventDefault(); onClose();
+  }}>
+    <header className="dm-dialog-header"><h2>New Task</h2>
+      <button type="button" aria-label="Close New Task" title="Close" onClick={onClose}>×</button></header>
+    <div className="dm-dialog-body"><ClientTaskForm onCreated={onClose} onCancel={onClose} /></div>
+  </dialog>;
+}
+
+function ClientWorkContent() {
+  const { role } = useClientWorkspaceData();
+  const workspaceHref = useWorkspaceHref();
   const [activeTab, setActiveTab] =
     useState<WorkTab>("tasks");
 const [
@@ -51,7 +73,6 @@ const [
   return (
     <ClientWorkspaceShell title="My Work">
       <div className="space-y-6 p-6 lg:p-8">
-        <ClientAssignedTasks />
         <section className="rounded-xl border border-slate-200 bg-white p-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -66,6 +87,7 @@ const [
             </div>
 
             <div className="flex flex-wrap gap-3">
+              {role === "client_administrator" && <Link href={workspaceHref("/client/work/assignments")} className="rounded-lg border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-50">Company Task Assignments</Link>}
               <button
   type="button"
   aria-expanded={showTaskForm}
@@ -77,11 +99,11 @@ const [
   }}
   className="min-h-11 cursor-pointer rounded-lg bg-teal-700 px-5 py-2.5 font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
 >
-  {showTaskForm
-    ? "Close Task Form"
-    : "+ New Task"}
+  + New Task
 </button>
 
+              <details>
+              <summary className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50">More</summary>
               <button
                 type="button"
                 onClick={() => {
@@ -95,6 +117,7 @@ const [
               >
                 + New Checklist
               </button>
+              </details>
             </div>
           </div>
         </section>
@@ -118,6 +141,7 @@ const [
                   onClick={() =>
                     setActiveTab(tab.id)
                   }
+
                   className={`min-h-14 shrink-0 cursor-pointer border-b-2 px-5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500 ${
                     isActive
                       ? "border-teal-600 text-teal-700"
@@ -136,17 +160,7 @@ const [
           >
             {activeTab === "tasks" && (
   <div className="space-y-5">
-    {showTaskForm && (
-      <ClientTaskForm
-        onCreated={() => {
-          setShowTaskForm(false);
-        }}
-        onCancel={() => {
-          setShowTaskForm(false);
-        }}
-      />
-    )}
-
+    <ClientAssignedTasks mode="inbox" />
     <ClientTasksView />
   </div>
 )}
@@ -169,6 +183,11 @@ const [
           </div>
         </section>
       </div>
+      {showTaskForm && <NewTaskDialog onClose={() => setShowTaskForm(false)} />}
     </ClientWorkspaceShell>
   );
+}
+
+export default function ClientWorkPage() {
+  return <Suspense fallback={<p role="status">Loading My Work…</p>}><ClientWorkContent /></Suspense>;
 }

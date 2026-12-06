@@ -287,6 +287,10 @@ export async function POST(request: Request) {
     return context.response;
   }
 
+  if (context.membership.role !== "client_administrator") {
+    return NextResponse.json({ error: "Only Workspace Managers can assign tasks." }, { status: 403 });
+  }
+
   const admin = createAdminClient();
 
   if (!admin) {
@@ -479,6 +483,7 @@ export async function PATCH(request: Request) {
 
   if (body.action === "reassign") {
     if (
+      context.membership.role !== "client_administrator" ||
       task.created_by !==
         context.access.userId ||
       typeof body.assignedTo !== "string" ||
@@ -487,7 +492,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Only the task creator can reassign it.",
+            "Only the Workspace Manager who created this task can reassign it.",
         },
         { status: 403 },
       );

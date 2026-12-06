@@ -57,7 +57,11 @@ test("monitoring renders expired documents and Workspace-scoped private version 
       { id: "missing", name: "Missing certificate", document_id: null }],
     links: [], uploadResults: [], options: { team: [], records: [] },
     audit: [{ id: "audit", actor_id: "actor", entity_type: "document", entity_id: documentId,
-      action: "uploaded", created_at: "2026-01-01" }],
+      action: "uploaded", created_at: "2026-01-01" },
+    { id: "deleted", actor_id: "actor", entity_type: "folder", entity_id: "folder",
+      action: "archive", created_at: "2026-01-02" },
+    { id: "restored", actor_id: "actor", entity_type: "folder", entity_id: "folder",
+      action: "restore", created_at: "2026-01-03" }],
   });
   assert.match(html, /Fictional certificate/);
   assert.match(html, /expired/);
@@ -65,4 +69,6 @@ test("monitoring renders expired documents and Workspace-scoped private version 
   assert.match(html, /Missing certificate.*?Missing/);
   assert.ok(html.includes(`/api/client/documents/download?workspace=${workspace}&amp;version=${versionId}`));
   assert.match(html, /uploaded.*?Actor actor/);
+  assert.match(html, /folder folder · Deleted · Actor actor/);
+  assert.match(html, /folder folder · Restored · Actor actor/);
 });
