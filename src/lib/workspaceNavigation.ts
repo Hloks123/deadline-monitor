@@ -58,7 +58,11 @@ function getClientWorkspaceItems(
       href: `/client/work${workspaceQuery}`,
       icon: "☷",
     },
-    { label: "Documents", href: null, icon: "📄" },
+    {
+      label: "Documents",
+      href: workspaceId ? `/client/documents${workspaceQuery}` : null,
+      icon: "📄",
+    },
     { label: "Reports", href: `/client/reports${workspaceQuery}`, icon: "▥" },
     { label: "Audit History", href: `/client/audit-history${workspaceQuery}`, icon: "📋" },
   ];

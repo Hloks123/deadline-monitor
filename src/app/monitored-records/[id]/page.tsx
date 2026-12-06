@@ -16,6 +16,8 @@ import {
 } from "next/navigation";
 
 import WorkspaceShell from "@/components/client/MonitoredRecordShell";
+import MonitoredRecordDocuments from "@/components/client/MonitoredRecordDocuments";
+import { getWorkspaceNavigationItems } from "@/lib/workspaceNavigation";
 
 import {
   calculateEscalation,
@@ -96,6 +98,8 @@ function RecordDetailContent() {
   const id =
     String(params.id);
   const workspaceParam = searchParams.get("workspace");
+  const documentsEnabled = isClient && getWorkspaceNavigationItems("member", workspaceParam ?? "")
+    .some((item) => item.label === "Documents" && item.href !== null);
   const operationVersion = useRef(0);
 
   const [
@@ -502,10 +506,15 @@ function RecordDetailContent() {
           </form>
         </section>
 
+        {documentsEnabled && <MonitoredRecordDocuments key={`${record.organisationId}:${record.id}`}
+          workspace={record.organisationId} record={record.id} />}
+
         {/* PRIVACY */}
 
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-900">
-          Deadline-Monitor stores approved monitoring metadata only. The underlying company document is not stored.
+          {documentsEnabled
+            ? "Linked documents are stored privately within the authorised Workspace."
+            : "Deadline-Monitor stores approved monitoring metadata only. The underlying company document is not stored."}
         </div>
 
       </div>

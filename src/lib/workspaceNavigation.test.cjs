@@ -109,12 +109,24 @@ test("Consultant Workspace sees all six items with existing routes", () => {
   assert.equal(items[5].href, "/audit-history");
 });
 
-test("Documents is disabled for all roles", () => {
-  for (const role of ["manager", "member", "consultant", "admin"]) {
-    const items = getWorkspaceNavigationItems(role);
+test("Documents requires a selected Workspace for client roles and stays disabled for other roles", () => {
+  const workspaceId = "65648708-cf21-4de2-855f-814256f58e88";
+  for (const role of ["manager", "member"]) {
+    const itemsWithoutWorkspace = getWorkspaceNavigationItems(role);
+    const disabled = itemsWithoutWorkspace.find((i) => i.label === "Documents");
+    assert.ok(disabled, `Documents item exists for role: ${role}`);
+    assert.equal(disabled.href, null, `Documents has no href without Workspace for role: ${role}`);
+
+    const items = getWorkspaceNavigationItems(role, workspaceId);
     const documents = items.find((i) => i.label === "Documents");
     assert.ok(documents, `Documents item exists for role: ${role}`);
-    assert.equal(documents.href, null, `Documents has no href for role: ${role}`);
+    assert.equal(documents.href, `/client/documents?workspace=${workspaceId}`, `Documents preserves Workspace for role: ${role}`);
+  }
+  for (const role of ["consultant", "admin"]) {
+    const items = getWorkspaceNavigationItems(role, workspaceId);
+    const documents = items.find((i) => i.label === "Documents");
+    assert.ok(documents, `Documents item exists for role: ${role}`);
+    assert.equal(documents.href, null, `Documents remains disabled for role: ${role}`);
   }
 });
 

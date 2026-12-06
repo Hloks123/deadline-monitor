@@ -1,0 +1,27 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const Module = require("node:module");
+const path = require("node:path");
+const test = require("node:test");
+const ts = require("typescript");
+
+global.indexedDB = undefined;
+const resolveFilename = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, isMain, options) {
+  if (request.startsWith("@/")) request = `${path.resolve(__dirname, "..", "..", request.slice(2))}.ts`;
+  return resolveFilename.call(this, request, parent, isMain, options);
+};
+require.extensions[".ts"] = (module, filename) => {
+  module._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, filename);
+};
+const { listPersistedUploads, savePersistedUpload, replacePersistedUpload, removePersistedUploads } = require("./uploadQueue.ts");
+
+test("durable queue reports unsupported browser storage rather than silently losing files", async () => {
+  await assert.rejects(listPersistedUploads("workspace"), /unavailable/);
+  await assert.rejects(savePersistedUpload({ id: "upload" }), /unavailable/);
+  await assert.rejects(replacePersistedUpload("old", { id: "new" }), /unavailable/);
+  await assert.rejects(removePersistedUploads(["upload"]), /unavailable/);
+});

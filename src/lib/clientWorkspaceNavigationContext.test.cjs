@@ -61,6 +61,7 @@ const MODULES = [
   ["Overview", "/client/dashboard"],
   ["Monitored Records", "/client/records"],
   ["Work / Tasks", "/client/work"],
+  ["Documents", "/client/documents"],
   ["Reports", "/client/reports"],
   ["Audit History", "/client/audit-history"],
 ];
@@ -89,8 +90,14 @@ test("rendered Workspace shell sidebar preserves the exact Workspace ID on every
   for (const [label, base] of MODULES) {
     assert.equal(hrefs[label], `${base}?workspace=${WORKSPACE_A}`, label);
   }
-  assert.match(html, /Documents.*?Unavailable/s);
   assert.ok(html.includes(`href="/client/dashboard?workspace=${WORKSPACE_A}"`));
+});
+
+test("Documents remains unavailable without a selected Workspace", () => {
+  const html = renderShell("");
+  const hrefs = workspaceNavHrefs(html);
+  assert.equal(hrefs.Documents, null);
+  assert.match(html, /Documents.*?Unavailable/s);
 });
 
 test("every module keeps the Workspace ID regardless of the active page", () => {
@@ -118,7 +125,9 @@ test("a missing Workspace ID fails closed: links never gain an arbitrary Workspa
     const html = renderShell(search);
     assert.ok(!html.includes("workspace="), search);
     const hrefs = workspaceNavHrefs(html);
-    for (const [label, base] of MODULES) assert.equal(hrefs[label], base, label);
+    for (const [label, base] of MODULES) {
+      assert.equal(hrefs[label], label === "Documents" ? null : base, label);
+    }
   }
 });
 
