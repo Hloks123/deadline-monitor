@@ -1,10 +1,12 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
 import DocumentsExplorer from "@/components/client/DocumentsExplorer";
 import useSelectedWorkspace from "@/components/client/useSelectedWorkspace";
 import type { Folder } from "@/components/client/DocumentMonitoring";
+import { isCompanyWorkspaceType } from "@/lib/workspaceTypes";
 
 function isFolder(value: unknown): value is Folder {
   if (!value || typeof value !== "object") return false;
@@ -104,7 +106,49 @@ function FolderArea() {
 
 function DocumentsScreen() {
   const { workspaceId } = useSelectedWorkspace();
-  return <ClientWorkspaceShell title="Documents"><FolderArea key={workspaceId} /></ClientWorkspaceShell>;
+  const [companyWorkspace, setCompanyWorkspace] = useState<{ workspaceId: string; value: boolean } | null>(null);
+  const isCompanyWorkspace = companyWorkspace?.workspaceId === workspaceId &&
+    companyWorkspace.value;
+  useEffect(() => {
+    let cancelled = false;
+    if (!workspaceId) {
+      return;
+    }
+    void fetch("/api/workspaces", { cache: "no-store" })
+      .then(async (response) => {
+        const result: unknown = await response.json();
+        if (!response.ok || !result || typeof result !== "object" || !("workspaces" in result) ||
+            !Array.isArray(result.workspaces)) return;
+        const selected = result.workspaces.find((workspace) =>
+          typeof workspace === "object" && workspace !== null &&
+          "id" in workspace && workspace.id === workspaceId,
+        );
+        if (!cancelled && selected && typeof selected === "object" &&
+            "workspaceType" in selected) {
+          setCompanyWorkspace({
+            workspaceId,
+            value: isCompanyWorkspaceType(selected.workspaceType),
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCompanyWorkspace({ workspaceId, value: false });
+      });
+    return () => { cancelled = true; };
+  }, [workspaceId]);
+  return (
+    <ClientWorkspaceShell title="Documents">
+      <div className="space-y-6">
+        <FolderArea key={workspaceId} />
+        {workspaceId && isCompanyWorkspace &&
+          <Link href="/client/documents/payroll/payslips"
+            className="block rounded-lg border border-slate-200 bg-white p-4 text-sm font-semibold text-teal-800 hover:bg-teal-50">
+            Payroll and Payslips
+            <span className="mt-1 block font-normal text-slate-600">Open the Company Workspace payroll tools and saved payslip history.</span>
+          </Link>}
+      </div>
+    </ClientWorkspaceShell>
+  );
 }
 
 export default function DocumentsPage() {

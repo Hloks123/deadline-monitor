@@ -137,6 +137,7 @@ export default function DocumentsExplorer({
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<ItemRef | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const openedQueryFolder = useRef("");
   const today = clientBusinessToday();
   const preferences = preferencesState?.workspace === workspace ? preferencesState.value : defaultPreferences;
 
@@ -294,6 +295,26 @@ export default function DocumentsExplorer({
       setHistoryIndex(next.length - 1);
     }
   }
+
+  useEffect(() => {
+    const folderId = new URLSearchParams(window.location.search).get("folder");
+    if (!folderId) return;
+    const key = `${workspace}:${folderId}`;
+    if (openedQueryFolder.current === key) return;
+    const frame = window.requestAnimationFrame(() => {
+      openedQueryFolder.current = key;
+      if (!folders.some((folder) => folder.id === folderId && !folder.archived_at)) {
+        setError("The requested document folder is unavailable in this Workspace.");
+        return;
+      }
+      setCurrentFolder(folderId);
+      setSelectedKeys([]);
+      setShowRecycle(false);
+      setHistory([null, folderId]);
+      setHistoryIndex(1);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [folders, workspace]);
 
   function selectItem(item: ItemRef, event?: React.MouseEvent) {
     const key = itemKey(item);

@@ -24,3 +24,7 @@ export function getWorkspaceTypeLabel(
 ): WorkspaceTypeLabel | null {
   return isWorkspaceType(value) ? WORKSPACE_TYPE_LABELS[value] : null;
 }
+
+export function isCompanyWorkspaceType(value: unknown): boolean {
+  return value === "company";
+}

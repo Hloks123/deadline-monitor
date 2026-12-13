@@ -3,6 +3,7 @@ export type WorkspaceNavigationItem = {
     | "Overview"
     | "Monitored Records"
     | "Work / Tasks"
+    | "Workspace Objectives"
     | "Documents"
     | "Reports"
     | "Audit History";
@@ -20,6 +21,7 @@ const WORKSPACE_NAVIGATION_LABELS = [
   "Overview",
   "Monitored Records",
   "Work / Tasks",
+  "Workspace Objectives",
   "Documents",
   "Reports",
   "Audit History",
@@ -37,12 +39,14 @@ export function withWorkspaceQuery(
 
 function getClientWorkspaceItems(
   workspaceId?: string,
+  _workspaceType?: string,
 ): WorkspaceNavigationItem[] {
+  void _workspaceType;
   const workspaceQuery = workspaceId
     ? `?workspace=${encodeURIComponent(workspaceId)}`
     : "";
 
-  return [
+  const items: WorkspaceNavigationItem[] = [
     {
       label: "Overview",
       href: `/client/dashboard${workspaceQuery}`,
@@ -59,6 +63,11 @@ function getClientWorkspaceItems(
       icon: "☷",
     },
     {
+      label: "Workspace Objectives",
+      href: `/client/workspace-objectives${workspaceQuery}`,
+      icon: "◉",
+    },
+    {
       label: "Documents",
       href: workspaceId ? `/client/documents${workspaceQuery}` : null,
       icon: "📄",
@@ -66,6 +75,7 @@ function getClientWorkspaceItems(
     { label: "Reports", href: `/client/reports${workspaceQuery}`, icon: "▥" },
     { label: "Audit History", href: `/client/audit-history${workspaceQuery}`, icon: "📋" },
   ];
+  return items;
 }
 
 function getConsultantWorkspaceItems(): WorkspaceNavigationItem[] {
@@ -82,9 +92,10 @@ function getConsultantWorkspaceItems(): WorkspaceNavigationItem[] {
 export function getWorkspaceNavigationItems(
   role: WorkspaceNavigationRole,
   workspaceId?: string,
+  workspaceType?: string,
 ): WorkspaceNavigationItem[] {
   if (role === "manager" || role === "member") {
-    return getClientWorkspaceItems(workspaceId);
+    return getClientWorkspaceItems(workspaceId, workspaceType);
   }
 
   if (role === "consultant" || role === "admin") {

@@ -96,3 +96,23 @@ test("bulk duplicate choices require an unambiguous version target", () => {
   assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], { ...values, decision: "new" }).patch.allowDuplicate, true);
   assert.equal(bulkUploadPatch(entry, [entry], [match], ["document"], { ...values, decision: "choose" }).patch.decision, "choose");
 });
+
+test("task-folder uploads keep the selected document folder locked as the destination", () => {
+  const taskFolder = { id: "task-folder", parent_id: null, name: "Fictional task files", template_key: null, archived_at: null };
+  const entry = {
+    id: "upload", batchId: "batch", workspaceId: "workspace", queueNamespace: "task:one",
+    file: { name: "fictional.pdf", webkitRelativePath: "" }, checksum: "hash", displayName: "fictional.pdf",
+    category: "", folderId: taskFolder.id, issueDate: "", expiryDate: "", responsibleId: "", recordIds: [],
+    decision: "new", allowDuplicate: false, documentId: "", state: "pending", progress: 0, error: "", versionId: "",
+  };
+  stateValues = [[entry], "", false, [], taskFolder.id, "", "", "", false, false, true, "unchanged"];
+  stateIndex = 0;
+  const html = renderToStaticMarkup(DocumentUpload({
+    workspace: "workspace", folders: [taskFolder], versions: [], activeDocumentIds: [],
+    options: { team: [], records: [] }, createFolder: async () => "", refresh: async () => {},
+    defaultFolderId: taskFolder.id, lockedFolderId: taskFolder.id, queueNamespace: "task:one",
+  }));
+  assert.match(html, /aria-label="Upload destination"/);
+  assert.match(html, /value="task-folder" selected=""/);
+  assert.match(html, /<select[^>]*disabled=""/);
+});

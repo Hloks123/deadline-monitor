@@ -3,6 +3,7 @@ import { addAuditEvent } from "@/lib/recordStore";
 import {
   CLIENT_WORKSPACE_ORGANISATION_ID,
   CLIENT_WORKSPACE_USER,
+  getAuthenticatedClientOrganisation,
   getClientProfileStorageKey,
 } from "@/lib/clientWorkspaceConstants";
 
@@ -54,8 +55,11 @@ export type ChecklistStatus =
   | "Skipped"
   | "Blocked"
   | "Overdue"
-  | "Carry Forward";
-export type WorkPriority = "High" | "Medium" | "Low";
+  | "Carry Forward"
+  | "Waiting"
+  | "On Hold"
+  | "Under Review";
+export type WorkPriority = "High" | "Medium" | "Low" | "None";
 
 export interface WorkTracker {
   id: string;
@@ -66,6 +70,7 @@ export interface WorkTracker {
   startDate: string;
   endDate: string;
   ownerId: string;
+  responsiblePersonIds?: string[];
   reminderPreference: ReminderDelivery;
   status: TrackerStatus;
   createdAt: string;
@@ -78,6 +83,7 @@ export interface ChecklistItem {
   trackerId: string;
   task: string;
   responsiblePersonId: string;
+  responsiblePersonIds?: string[];
   responsiblePersonName: string;
   responsibleEmail?: string;
   targetDate: string;
@@ -92,6 +98,15 @@ export interface ChecklistItem {
   completedDate?: string;
   blockedReason?: string;
   carryForwardReason?: string;
+  workstream?: string;
+  progressPercent?: number;
+  dependencies?: string;
+  linkedTaskId?: string;
+  documentFolderId?: string;
+  documentLink?: string;
+  dateAssigned?: string;
+  actualCompletion?: string;
+  reviewRequired?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -116,12 +131,43 @@ const reminders: ReminderPreference = {
   timeZone: "Africa/Johannesburg",
 };
 
+const unreadableStateMessage =
+  "Existing checklist data could not be read safely. Nothing was changed. Keep this page open and do not clear site data. Back up this browser's local storage before attempting recovery, then refresh or contact support.";
+const unavailableStorageMessage =
+  "Browser storage is unavailable, so the checklist was not saved. Keep this page open and try again after restoring storage access.";
+const failedWriteMessage =
+  "The browser could not save the checklist. Your existing stored data was left unchanged. Check available browser storage and retry.";
+
+function getWorkspaceDataOrganisationId() {
+  return CLIENT_WORKSPACE_ORGANISATION_ID ||
+    getAuthenticatedClientOrganisation()?.id ||
+    "";
+}
+
+function emptyState(organisationId = getWorkspaceDataOrganisationId()): ClientWorkspaceState {
+  return {
+    organisationId,
+    people: [],
+    trackers: [],
+    items: [],
+    reminderPreference: reminders,
+  };
+}
+
+function isStoredState(value: unknown): value is Partial<ClientWorkspaceState> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const state = value as Record<string, unknown>;
+  return ["people", "trackers", "items"].every(
+    (key) => state[key] === undefined || Array.isArray(state[key]),
+  );
+}
+
 function getDefaultPeople(): ResponsiblePerson[] {
   if (!CLIENT_WORKSPACE_ORGANISATION_ID) return [];
   const client = getClient(CLIENT_WORKSPACE_ORGANISATION_ID);
   return (client?.contacts || []).filter((person) => person.authorised).map((person) => ({
     id: person.id,
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
+    organisationId: getWorkspaceDataOrganisationId(),
     name: person.name,
     email: person.email || undefined,
     role: person.role || undefined,
@@ -134,89 +180,120 @@ function dispatchUpdate() {
 }
 
 function readState(): ClientWorkspaceState {
-  if (!CLIENT_WORKSPACE_ORGANISATION_ID) {
-    return { organisationId: "", people: [], trackers: [], items: [], reminderPreference: reminders };
-  }
-  if (typeof window === "undefined") {
-    return { organisationId: CLIENT_WORKSPACE_ORGANISATION_ID, people: [], trackers: [], items: [], reminderPreference: reminders };
-  }
+  return getClientWorkspaceStateResult().state;
+}
+
+export function getClientWorkspaceStateResult(): {
+  state: ClientWorkspaceState;
+  error?: string;
+} {
+  const organisationId = getWorkspaceDataOrganisationId();
+  if (!organisationId) return { state: emptyState("") };
+  if (typeof window === "undefined") return { state: emptyState(organisationId) };
   const storageKey = getClientProfileStorageKey(STORAGE_KEY);
-  const raw = localStorage.getItem(storageKey);
-  if (raw) {
-    try {
-      const state = JSON.parse(raw) as Partial<ClientWorkspaceState>;
-      const belongsToCurrentOrganisation =
-        state.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID;
-      const people = Array.isArray(state.people)
-        ? state.people.filter((person) =>
-          Boolean(person && person.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID),
-        )
-        : [];
-      return {
-        organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
-        people: people.length ? people : getDefaultPeople(),
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(storageKey);
+  } catch (error) {
+    console.error("Could not access existing client workspace data.", error);
+    return { state: emptyState(organisationId), error: unavailableStorageMessage };
+  }
+  if (!raw) {
+    return {
+      state: {
+        ...emptyState(organisationId),
+        people: getDefaultPeople(),
+      },
+    };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isStoredState(parsed)) throw new Error("Stored checklist data has an invalid shape.");
+    const state = parsed;
+    const belongsToCurrentOrganisation = state.organisationId === organisationId;
+    const people = Array.isArray(state.people)
+      ? state.people.filter((person) =>
+        Boolean(person && person.organisationId === organisationId),
+      )
+      : [];
+    return {
+      state: {
+        organisationId,
+        people: people.length ? people as ResponsiblePerson[] : getDefaultPeople(),
         trackers: Array.isArray(state.trackers)
           ? state.trackers.filter((tracker) =>
-            Boolean(tracker && tracker.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID),
-          )
+            Boolean(tracker && tracker.organisationId === organisationId),
+          ) as WorkTracker[]
           : [],
         items: Array.isArray(state.items)
           ? state.items.filter((item) =>
-            Boolean(item && item.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID),
-          )
+            Boolean(item && item.organisationId === organisationId),
+          ) as ChecklistItem[]
           : [],
-        reminderPreference: belongsToCurrentOrganisation
+        reminderPreference: belongsToCurrentOrganisation && state.reminderPreference &&
+          typeof state.reminderPreference === "object"
           ? { ...reminders, ...state.reminderPreference }
           : reminders,
-      };
-    } catch (error) {
-      console.error("Could not read client workspace prototype data.", error);
-    }
+      },
+    };
+  } catch (error) {
+    console.error("Could not safely parse client workspace prototype data.", error);
+    return { state: emptyState(organisationId), error: unreadableStateMessage };
   }
-  return {
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
-    people: getDefaultPeople(),
-    trackers: [],
-    items: [],
-    reminderPreference: reminders,
-  };
 }
 
-function writeState(state: ClientWorkspaceState) {
-  if (typeof window === "undefined" || !CLIENT_WORKSPACE_ORGANISATION_ID) return false;
+function writeState(state: ClientWorkspaceState): string | undefined {
+  const organisationId = getWorkspaceDataOrganisationId();
+  if (typeof window === "undefined") return unavailableStorageMessage;
+  if (!organisationId) return "Select an authorised Workspace before saving checklist data.";
   let otherOrganisationData: Partial<Pick<ClientWorkspaceState, "people" | "trackers" | "items">> = {};
   const storageKey = getClientProfileStorageKey(STORAGE_KEY);
-  const previous = localStorage.getItem(storageKey);
+  let previous: string | null;
+  try {
+    previous = localStorage.getItem(storageKey);
+  } catch (error) {
+    console.error("Could not access existing client workspace data.", error);
+    return unavailableStorageMessage;
+  }
   if (previous) {
     try {
-      const parsed = JSON.parse(previous) as Partial<ClientWorkspaceState>;
+      const parsed: unknown = JSON.parse(previous);
+      if (!isStoredState(parsed)) throw new Error("Stored checklist data has an invalid shape.");
       otherOrganisationData = {
-        people: Array.isArray(parsed.people) ? parsed.people.filter((entry) => entry && entry.organisationId !== CLIENT_WORKSPACE_ORGANISATION_ID) : [],
-        trackers: Array.isArray(parsed.trackers) ? parsed.trackers.filter((entry) => entry && entry.organisationId !== CLIENT_WORKSPACE_ORGANISATION_ID) : [],
-        items: Array.isArray(parsed.items) ? parsed.items.filter((entry) => entry && entry.organisationId !== CLIENT_WORKSPACE_ORGANISATION_ID) : [],
+        people: Array.isArray(parsed.people) ? parsed.people.filter((entry) => entry && entry.organisationId !== organisationId) : [],
+        trackers: Array.isArray(parsed.trackers) ? parsed.trackers.filter((entry) => entry && entry.organisationId !== organisationId) : [],
+        items: Array.isArray(parsed.items) ? parsed.items.filter((entry) => entry && entry.organisationId !== organisationId) : [],
       };
     } catch (error) {
       console.error("Could not preserve existing client workspace prototype data; no data was overwritten.", error);
-      return false;
+      return unreadableStateMessage;
     }
   }
-  localStorage.setItem(storageKey, JSON.stringify({
-    ...state,
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
-    people: [...(otherOrganisationData.people || []), ...state.people.filter((person) => person.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID)],
-    trackers: [...(otherOrganisationData.trackers || []), ...state.trackers.filter((tracker) => tracker.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID)],
-    items: [...(otherOrganisationData.items || []), ...state.items.filter((item) => item.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID)],
-  }));
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      ...state,
+      organisationId,
+      people: [...(otherOrganisationData.people || []), ...state.people.filter((person) => person.organisationId === organisationId)],
+      trackers: [...(otherOrganisationData.trackers || []), ...state.trackers.filter((tracker) => tracker.organisationId === organisationId)],
+      items: [...(otherOrganisationData.items || []), ...state.items.filter((item) => item.organisationId === organisationId)],
+    }));
+  } catch (error) {
+    console.error("Could not save client workspace prototype data.", error);
+    return failedWriteMessage;
+  }
   dispatchUpdate();
-  return true;
+  return undefined;
 }
 
 function audit(action: string, entityType: string, entityId: string, entityName: string, previousValue: unknown, newValue: unknown, context: string) {
+  const organisationId = getWorkspaceDataOrganisationId();
   addAuditEvent({
     recordId: entityType === "record" ? entityId : "",
     recordName: entityName,
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
-    organisation: getClient(CLIENT_WORKSPACE_ORGANISATION_ID)?.company || CLIENT_WORKSPACE_ORGANISATION_ID,
+    organisationId,
+    organisation: getClient(CLIENT_WORKSPACE_ORGANISATION_ID)?.company ||
+      getAuthenticatedClientOrganisation()?.name ||
+      organisationId,
     user: CLIENT_WORKSPACE_USER,
     action,
     field: "",
@@ -263,7 +340,9 @@ export function getAllClientWorkspaceEntries(): Pick<ClientWorkspaceState, "peop
 }
 
 export function addResponsiblePerson(input: Omit<ResponsiblePerson, "id" | "organisationId">) {
-  const state = readState();
+  const readResult = getClientWorkspaceStateResult();
+  if (readResult.error) return { success: false as const, message: readResult.error };
+  const state = readResult.state;
   const email = input.email?.trim().toLowerCase();
   if (!input.name.trim()) return { success: false as const, message: "Responsible person name is required." };
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { success: false as const, message: "Enter a valid email address." };
@@ -271,18 +350,21 @@ export function addResponsiblePerson(input: Omit<ResponsiblePerson, "id" | "orga
   const person: ResponsiblePerson = {
     ...input,
     id: makeId("person"),
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
+    organisationId: getWorkspaceDataOrganisationId(),
     name: input.name.trim(),
     email: email || undefined,
     role: input.role?.trim() || undefined,
   };
-  if (!writeState({ ...state, people: [...state.people, person] })) return { success: false as const, message: "Existing workspace data could not be read, so this person was not saved." };
+  const writeError = writeState({ ...state, people: [...state.people, person] });
+  if (writeError) return { success: false as const, message: writeError };
   audit("Responsible person added", "responsible person", person.id, person.name, undefined, person, "Prototype contact only; no user account or invitation was created.");
   return { success: true as const, person };
 }
 
 export function saveWorkTracker(input: Omit<WorkTracker, "id" | "organisationId" | "createdAt" | "updatedAt">, id?: string) {
-  const state = readState();
+  const readResult = getClientWorkspaceStateResult();
+  if (readResult.error) return { success: false as const, message: readResult.error };
+  const state = readResult.state;
   const existing = id ? state.trackers.find((tracker) => tracker.id === id) : undefined;
   if (!input.name.trim()) return { success: false as const, message: "Tracker name is required." };
   if (!validDate(input.startDate) || !validDate(input.endDate)) return { success: false as const, message: "Enter valid tracker start and end dates." };
@@ -292,13 +374,14 @@ export function saveWorkTracker(input: Omit<WorkTracker, "id" | "organisationId"
   const tracker: WorkTracker = {
     ...input,
     id: existing?.id || makeId("tracker"),
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
+    organisationId: getWorkspaceDataOrganisationId(),
     name: input.name.trim(),
     description: input.description?.trim() || undefined,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
-  if (!writeState({ ...state, trackers: existing ? state.trackers.map((item) => item.id === tracker.id ? tracker : item) : [...state.trackers, tracker] })) return { success: false as const, message: "Existing workspace data could not be read, so the tracker was not saved." };
+  const writeError = writeState({ ...state, trackers: existing ? state.trackers.map((item) => item.id === tracker.id ? tracker : item) : [...state.trackers, tracker] });
+  if (writeError) return { success: false as const, message: writeError };
   audit(existing ? "Client edited tracker" : "Client created tracker", "work tracker", tracker.id, tracker.name, existing, tracker, "Client workspace tracker metadata.");
   if (existing && (existing.startDate !== tracker.startDate || existing.endDate !== tracker.endDate || existing.periodType !== tracker.periodType)) {
     audit("Tracker schedule changed", "work tracker", tracker.id, tracker.name,
@@ -316,13 +399,25 @@ export function saveWorkTracker(input: Omit<WorkTracker, "id" | "organisationId"
 }
 
 export function saveChecklistItem(input: Omit<ChecklistItem, "id" | "organisationId" | "responsiblePersonName" | "createdAt" | "updatedAt" | "completedDate">, id?: string) {
-  const state = readState();
+  const readResult = getClientWorkspaceStateResult();
+  if (readResult.error) return { success: false as const, message: readResult.error };
+  const state = readResult.state;
   const existing = id ? state.items.find((item) => item.id === id) : undefined;
   const tracker = state.trackers.find((item) => item.id === input.trackerId);
-  const person = state.people.find((item) => item.id === input.responsiblePersonId && item.active);
+  const responsibleIds = (input.responsiblePersonIds?.length
+    ? input.responsiblePersonIds
+    : input.responsiblePersonId ? [input.responsiblePersonId] : [])
+    .filter((personId, index, all) => all.indexOf(personId) === index);
+  const people = state.people.filter((person) => person.active && responsibleIds.includes(person.id));
   if (!tracker || tracker.status === "Archived") return { success: false as const, message: "Choose an active tracker in this organisation." };
   if (!input.task.trim()) return { success: false as const, message: "Task or deliverable is required." };
-  if (input.responsiblePersonId && !person) return { success: false as const, message: "Choose an active responsible person." };
+  if (responsibleIds.some((personId) => !people.some((person) => person.id === personId))) {
+    return { success: false as const, message: "Choose only active responsible people from this organisation." };
+  }
+  if (input.progressPercent !== undefined &&
+      (!Number.isInteger(input.progressPercent) || input.progressPercent < 0 || input.progressPercent > 100)) {
+    return { success: false as const, message: "Progress must be from 0% to 100%." };
+  }
   if (input.status !== "Awaiting Confirmation" && !validDate(input.targetDate)) return { success: false as const, message: "Enter a valid target date." };
   if (input.targetDate && !validDate(input.targetDate)) return { success: false as const, message: "Enter a valid target date." };
   if (input.responsibleEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.responsibleEmail)) return { success: false as const, message: "Enter a valid responsible-person email address." };
@@ -335,17 +430,21 @@ export function saveChecklistItem(input: Omit<ChecklistItem, "id" | "organisatio
   const item: ChecklistItem = {
     ...input,
     id: existing?.id || makeId("item"),
-    organisationId: CLIENT_WORKSPACE_ORGANISATION_ID,
+    organisationId: getWorkspaceDataOrganisationId(),
     task: input.task.trim(),
-    responsiblePersonName: person?.name || "",
-    responsibleEmail: person ? input.responsibleEmail?.trim() || person.email : undefined,
+    responsiblePersonId: responsibleIds[0] || "",
+    responsiblePersonIds: responsibleIds,
+    responsiblePersonName: people.map((person) => person.name).join(", ") || "",
+    responsibleEmail: people[0] ? input.responsibleEmail?.trim() || people[0].email : undefined,
+    progressPercent: input.status === "Completed" ? 100 : (input.progressPercent ?? 0),
     progressNotes: input.progressNotes?.trim() || undefined,
     nextAction: input.nextAction?.trim() || undefined,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     completedDate: input.status === "Completed" ? existing?.completedDate || localDate() : undefined,
   };
-  if (!writeState({ ...state, items: existing ? state.items.map((candidate) => candidate.id === item.id ? item : candidate) : [...state.items, item] })) return { success: false as const, message: "Existing workspace data could not be read, so the checklist item was not saved." };
+  const writeError = writeState({ ...state, items: existing ? state.items.map((candidate) => candidate.id === item.id ? item : candidate) : [...state.items, item] });
+  if (writeError) return { success: false as const, message: writeError };
   if (existing) {
     audit("Checklist item edited", "checklist item", item.id, item.task, existing, item, `Tracker: ${tracker.name}`);
     if (existing.responsiblePersonId !== item.responsiblePersonId) audit("Responsible person changed", "checklist item", item.id, item.task, existing.responsiblePersonName, item.responsiblePersonName, `Tracker: ${tracker.name}`);
@@ -366,9 +465,9 @@ export function saveChecklistItem(input: Omit<ChecklistItem, "id" | "organisatio
 
 export function deleteDraftChecklistItem(id: string) {
   const state = readState();
-  const item = state.items.find((candidate) => candidate.id === id && candidate.organisationId === CLIENT_WORKSPACE_ORGANISATION_ID);
+  const item = state.items.find((candidate) => candidate.id === id && candidate.organisationId === getWorkspaceDataOrganisationId());
   if (!item || item.status !== "Not Started") return false;
-  if (!writeState({ ...state, items: state.items.filter((candidate) => candidate.id !== id) })) return false;
+  if (writeState({ ...state, items: state.items.filter((candidate) => candidate.id !== id) })) return false;
   audit("Checklist item deleted while draft", "checklist item", item.id, item.task, item, undefined, `Tracker ID: ${item.trackerId}`);
   return true;
 }
@@ -391,7 +490,8 @@ export function updateChecklistItem(id: string, status: ChecklistStatus, note?: 
     completionEvidence: status === "Completed" ? note?.trim() : item.completionEvidence,
     updatedAt: new Date().toISOString(),
   };
-  if (!writeState({ ...state, items: state.items.map((candidate) => candidate.id === id ? updated : candidate) })) return { success: false as const, message: "Existing workspace data could not be read, so the checklist item was not updated." };
+  const writeError = writeState({ ...state, items: state.items.map((candidate) => candidate.id === id ? updated : candidate) });
+  if (writeError) return { success: false as const, message: writeError };
   const tracker = state.trackers.find((candidate) => candidate.id === item.trackerId);
   const action = status === "In Progress" ? "Task started"
     : status === "Completed" ? "Task completed"
@@ -447,7 +547,8 @@ export function carryForwardChecklistItem(id: string, targetDate: string, reason
     updatedAt: new Date().toISOString(),
   };
   const latest = readState();
-  if (!writeState({ ...latest, items: [...latest.items.map((candidate) => candidate.id === id ? updated : candidate), copied] })) return { success: false as const, message: "Existing workspace data could not be read, so the item was not carried forward." };
+  const writeError = writeState({ ...latest, items: [...latest.items.map((candidate) => candidate.id === id ? updated : candidate), copied] });
+  if (writeError) return { success: false as const, message: writeError };
   audit("Task carried forward", "checklist item", id, item.task, item.targetDate, targetDate, `Reason: ${reason.trim()}; new item ${copied.id}${newTracker ? `; tracker ${newTracker.name}` : ""}`);
   return { success: true as const, item: copied, tracker: newTracker };
 }
@@ -481,7 +582,8 @@ export function duplicateTrackerForPeriod(trackerId: string, startDate: string, 
     updatedAt: new Date().toISOString(),
   }));
   const latest = readState();
-  if (!writeState({ ...latest, items: [...latest.items, ...newItems] })) return { success: false as const, message: "Existing workspace data could not be read, so the tracker copy was not saved." };
+  const writeError = writeState({ ...latest, items: [...latest.items, ...newItems] });
+  if (writeError) return { success: false as const, message: writeError };
   audit("Tracker duplicated for new period", "work tracker", created.tracker.id, created.tracker.name, tracker.id, { startDate, endDate, copiedItems: newItems.map((item) => item.id) }, "Completed, skipped, and carried-forward items were excluded.");
   return { success: true as const, tracker: created.tracker, items: newItems };
 }
@@ -496,8 +598,9 @@ export function saveReminderPreferences(preference: ReminderPreference) {
     weekday: preference.summaryFrequency === "Weekly on selected weekday" ? preference.weekday || "Monday" : preference.weekday,
     timeZone: "Africa/Johannesburg",
   };
-  if (!writeState({ ...state, reminderPreference: next })) return { success: false as const, message: "Existing workspace data could not be read, so reminder preferences were not saved." };
-  audit("Reminder preference changed", "reminder preference", CLIENT_WORKSPACE_ORGANISATION_ID, "Account reminder preferences", previous, next, "Prototype preference saved; email delivery is not active.");
+  const writeError = writeState({ ...state, reminderPreference: next });
+  if (writeError) return { success: false as const, message: writeError };
+  audit("Reminder preference changed", "reminder preference", getWorkspaceDataOrganisationId(), "Account reminder preferences", previous, next, "Prototype preference saved; email delivery is not active.");
   return { success: true as const, preference: next };
 }
 

@@ -38,6 +38,11 @@ export type ClientReportWorkItem = {
   recordId?: string;
   evidence?: string;
   risk?: string;
+  progressPercent?: number;
+  workstream?: string;
+  dependencies?: string;
+  linkedTaskId?: string;
+  documentLink?: string;
 };
 
 export type ClientRenewal = {
@@ -308,6 +313,13 @@ function selectWorkItems(
   const checklistWork = checklistItems.filter((item) => organisationIds.has(item.organisationId)).map((item) => {
     const dueDate = businessDateKey(item.targetDate);
     const status = normalizedWorkStatus(item.status, dueDate, today);
+    const responsibleNames = item.responsiblePersonIds?.map((id) =>
+      data.team.find((member) => member.id === id)?.name ||
+      statePeopleNameFallback(item, id),
+    ).filter(Boolean).join(", ");
+    function statePeopleNameFallback(checklistItem: ChecklistItem, personId: string) {
+      return checklistItem.responsiblePersonId === personId ? checklistItem.responsiblePersonName : "";
+    }
     return {
       id: item.id,
       organisationId,
@@ -318,12 +330,17 @@ function selectWorkItems(
       dueDate,
       dueTime: item.targetTime || "",
       completionDate: businessDateKey(item.completedDate),
-      responsiblePerson: item.responsiblePersonName || "Unassigned",
+      responsiblePerson: responsibleNames || item.responsiblePersonName || "Unassigned",
       priority: item.priority,
       rawStatus: item.status,
       status,
       nextAction: item.nextAction || (status === "completed" ? "Completed" : "Complete checklist item"),
       evidence: item.completionEvidence,
+      progressPercent: item.progressPercent ?? (item.status === "Completed" ? 100 : 0),
+      workstream: item.workstream,
+      dependencies: item.dependencies,
+      linkedTaskId: item.linkedTaskId,
+      documentLink: item.documentFolderId || item.documentLink,
     };
   });
 

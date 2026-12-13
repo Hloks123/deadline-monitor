@@ -43,3 +43,28 @@ test("a selected batch is saved in one transaction", async () => {
     assert.equal(transactions, 1);
   } finally { global.indexedDB = undefined; }
 });
+
+test("task upload queues are isolated from the Workspace document queue", async () => {
+  const entries = [
+    { id: "document-upload", workspaceId: "workspace", file: {}, queueNamespace: "" },
+    { id: "task-upload", workspaceId: "workspace", file: {}, queueNamespace: "task:one" },
+    { id: "other-task-upload", workspaceId: "workspace", file: {}, queueNamespace: "task:two" },
+  ];
+  const database = {
+    transaction: () => ({ objectStore: () => ({ getAll: () => {
+      const request = { result: entries };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    } }) }),
+    close: () => {},
+  };
+  global.indexedDB = { open: () => {
+    const request = { result: database };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } };
+  try {
+    const saved = await listPersistedUploads("workspace", "task:one");
+    assert.deepEqual(saved.map((entry) => entry.id), ["task-upload"]);
+  } finally { global.indexedDB = undefined; }
+});

@@ -43,6 +43,14 @@ import {
   loadAccessibleMonitoredRecords,
   loadAccessibleOrganisations,
 } from "@/lib/monitoredRecords/repository";
+import WorkspaceDocumentBrandingFooter from "@/components/client/WorkspaceDocumentBrandingFooter";
+import WorkspaceReportPrintHeader from "@/components/client/WorkspaceReportPrintHeader";
+import {
+  loadWorkspacePreparerSettings,
+  loadWorkspaceReportBranding,
+  type WorkspacePreparerSettings,
+  type WorkspaceReportBranding,
+} from "@/lib/pdfReportTemplate";
 
 import {
   clientBusinessToday,
@@ -65,6 +73,11 @@ const emptySnapshot:
 
 const selectClass =
   "cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600";
+const defaultReportBranding: WorkspaceReportBranding = {
+  companyName: "Deadline Monitor",
+  primaryColor: "#0f766e",
+  accentColor: "#14b8a6",
+};
 
 export default function ConsultantCalendar() {
   const today =
@@ -131,6 +144,49 @@ export default function ConsultantCalendar() {
     setDayPanelOpen,
   ] = useState(false);
   const [recordLoadError, setRecordLoadError] = useState("");
+  const [brandingResult, setBrandingResult] = useState<{
+    workspaceId: string;
+    branding?: WorkspaceReportBranding;
+    error?: string;
+  } | null>(null);
+  const [preparerResult, setPreparerResult] = useState<{
+    workspaceId: string;
+    settings?: WorkspacePreparerSettings;
+    error?: string;
+  } | null>(null);
+  const [preparerIncludedFor, setPreparerIncludedFor] = useState<string | null>(null);
+  const currentBrandingResult = brandingResult?.workspaceId === organisationId ? brandingResult : null;
+  const reportBranding = organisationId === "all"
+    ? defaultReportBranding
+    : currentBrandingResult?.branding || null;
+  const brandingLoading = organisationId !== "all" && !currentBrandingResult;
+  const brandingError = currentBrandingResult?.error || "";
+  const currentPreparerResult = preparerResult?.workspaceId === organisationId ? preparerResult : null;
+  const preparerSettings = currentPreparerResult?.settings || null;
+  const preparerError = currentPreparerResult?.error || "";
+  const includePreparer = preparerIncludedFor === organisationId && organisationId !== "all";
+
+  useEffect(() => {
+    let active = true;
+    if (organisationId === "all") return () => { active = false; };
+    void loadWorkspaceReportBranding(organisationId).then((branding) => {
+      if (active) setBrandingResult({ workspaceId: organisationId, branding });
+    }).catch((error: unknown) => {
+      if (active) setBrandingResult({
+        workspaceId: organisationId,
+        error: error instanceof Error ? error.message : "Workspace branding could not be loaded.",
+      });
+    });
+    void loadWorkspacePreparerSettings(organisationId).then((settings) => {
+      if (active) setPreparerResult({ workspaceId: organisationId, settings });
+    }).catch((error: unknown) => {
+      if (active) setPreparerResult({
+        workspaceId: organisationId,
+        error: error instanceof Error ? error.message : "Authorised preparer details could not be loaded.",
+      });
+    });
+    return () => { active = false; };
+  }, [organisationId]);
 
   useEffect(() => {
     let active = true;
@@ -393,6 +449,7 @@ export default function ConsultantCalendar() {
   }
 
   function printMonth() {
+    if (!reportBranding || brandingLoading || brandingError) return;
     const cleanup = () =>
       document.body.classList.remove(
         "calendar-print-active"
@@ -430,23 +487,18 @@ export default function ConsultantCalendar() {
             {recordLoadError}
           </p>
         )}
-        <div className="calendar-print-heading hidden">
-          <p className="text-lg font-bold">
-            Deadline-Monitor
-          </p>
-
-          <p>
-            {organisationLabel}
-          </p>
-
-          <h1 className="text-2xl font-bold">
-            Consultant Monitoring
-            Calendar ·{" "}
-            {formatCalendarMonth(
-              month
-            )}
-          </h1>
-        </div>
+        <WorkspaceReportPrintHeader
+          className="calendar-print-heading hidden"
+          branding={reportBranding || defaultReportBranding}
+          title={`Consultant Monitoring Calendar · ${formatCalendarMonth(month)}`}
+          details={organisationLabel}
+          generatedAt={new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Johannesburg" }).format(new Date())}
+        />
+        <WorkspaceDocumentBrandingFooter
+          className="calendar-print-footer hidden"
+          workspaceId={organisationId === "all" ? "" : organisationId}
+          preparer={includePreparer ? preparerSettings : null}
+        />
 
         <section
           aria-label="Calendar organisation filter"
@@ -620,16 +672,26 @@ export default function ConsultantCalendar() {
               type="button"
               onClick={printMonth}
               disabled={
-                view !== "month"
+                view !== "month" || brandingLoading || !reportBranding || Boolean(brandingError)
               }
               className={`rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold ${
-                view === "month"
+                view === "month" && !brandingLoading && reportBranding && !brandingError
                   ? "cursor-pointer text-slate-700 hover:bg-slate-50"
                   : "cursor-not-allowed text-slate-400"
               }`}
             >
               Print Month
             </button>
+            {preparerSettings?.name.trim() && (
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={includePreparer}
+                  onChange={(event) => setPreparerIncludedFor(event.target.checked ? organisationId : null)}
+                />
+                Include authorised preparer branding
+              </label>
+            )}
 
             <span className="ml-auto cursor-default text-xs text-slate-500">
               {
@@ -641,6 +703,10 @@ export default function ConsultantCalendar() {
                 : "this month"}
             </span>
           </div>
+
+          {(brandingError || preparerError) && (
+            <p role="alert" className="mt-3 text-sm text-red-700">{brandingError || preparerError}</p>
+          )}
 
           {filtersOpen && (
             <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2 xl:grid-cols-4">

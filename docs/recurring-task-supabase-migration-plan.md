@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This is a repository-source inventory and design plan only. No application persistence was changed, no migration or scheduled job was created, no browser data was read or removed, and no Supabase project was contacted. The assessment used the checked-in source and migrations; a local database inspection was not necessary.
+This document began as a repository-source inventory and design plan. Additive recurring-work and checklist schemas, server-only client API routes, focused mocked-route tests, and an opt-in My Work UI integration are now present. The integration remains disabled by default until the Development schema is verified. No browser data was read, migrated, or removed, and neither migration has been applied to a remote database.
 
 The goal is to migrate recurring-task definitions and occurrences from browser storage and imported workspace snapshots into tenant-scoped server persistence without beginning the migration. It excludes one-off assigned tasks in `organisation_tasks`, work trackers/checklists, work reminders, UI preferences, and any localStorage cleanup.
 
@@ -23,7 +23,7 @@ Relevant source files:
 
 ## 1. Current persistence and Supabase context
 
-There are no normalized recurring-task or recurring-occurrence tables in the migrations inspected. The current definitions and occurrence rows are primarily browser-local. The assistant import path can copy a selected client's tasks and occurrences into `organisation_workspace_snapshots.payload` (JSONB), but that is an imported snapshot, not authoritative normalized storage.
+The new normalized recurring-task and occurrence tables have client API routes and an opt-in My Work UI integration; the integration is gated by `NEXT_PUBLIC_SERVER_BACKED_MY_WORK_ENABLED=true` and remains disabled until the Development schema is verified. Until schema verification and a reviewed import/cutover path, existing definitions and occurrence rows remain browser-local and are not automatically migrated. The assistant import path can copy a selected client's tasks and occurrences into `organisation_workspace_snapshots.payload` (JSONB), but that remains an imported snapshot, not authoritative normalized storage.
 
 Relevant existing Supabase tables:
 
@@ -472,7 +472,7 @@ A manual “generate” UI action should call this idempotent server operation, 
 
 ## 16. Legacy migration and reconciliation plan
 
-No migration has been created. When authorized, use ordered additive migrations and local Supabase first.
+The additive recurring-task schema migration exists but has not been applied. When continuing implementation, use local Supabase first and keep browser source records intact.
 
 ### Preview and mapping
 
@@ -504,7 +504,7 @@ No migration has been created. When authorized, use ordered additive migrations 
 
 ## 17. Test and verification plan
 
-No recurring-task persistence tests or recurrence-engine tests were run for this documentation-only inventory. The following existing coverage was found:
+`src/lib/clientWorkApi.test.cjs` and `src/app/api/client/work-routes.test.cjs` cover exact Workspace selection, role gates, tenant scoping, visibility, assigned-user mutations, and optimistic version checks. They use mocked Supabase clients. The SQL contracts in `supabase/tests/recurring_work_schema.sql` and `supabase/tests/checklists_schema.sql` have not been run because the local Supabase database is not running. No recurrence-engine or live-database route integration tests have been run. The following existing coverage was found:
 
 - `npm run test:unit` includes `src/lib/clientActivities.test.cjs`, `src/lib/consultantActivities.test.cjs`, `src/lib/consultantDashboardSelectors.test.cjs`, `src/lib/consultantWork.test.cjs`, and client task selector tests. These cover selected consumer/projection behavior, not database recurrence generation.
 - `scripts/test-assistant-workspace.mjs` exercises assistant snapshot scoping.
@@ -526,7 +526,7 @@ Before any UI cutover, add focused local integration and unit tests for:
 11. Assistant snapshot compatibility during the transition and server-vs-snapshot reconciliation.
 12. Dashboard, consultant/client calendar, work views, activity, report and reminder isolation from other work domains.
 
-Run local Supabase-dependent suites only after starting local Supabase and applying local migrations. Stop it after those suites. Do not use a linked/remote migration command. No TypeScript, lint, build, unit, SQL, or browser tests were run for this document-only work.
+Run local Supabase-dependent suites only after starting local Supabase and applying local migrations. Stop it after those suites. Do not use a linked/remote migration command.
 
 ## 18. Product and schema decisions required before implementation
 
@@ -559,6 +559,6 @@ Run local Supabase-dependent suites only after starting local Supabase and apply
 
 ## 20. Exact recommended first implementation slice
 
-After decisions 1–7 and 13 above are approved, the first code slice should be a local-only, additive database foundation for `organisation_recurring_tasks` and `organisation_task_occurrences`: typed columns, same-tenant constraints, occurrence natural uniqueness, version columns, RLS, and focused SQL tests. Reuse `organisation_audit_events` unless its capability review identifies a concrete gap. Do not add cron, import data, switch screens, change assistant snapshot semantics, migrate client reads, remove localStorage, or touch unrelated work domains in that slice.
+The recurring-work and checklist database foundations and authorized client API routes are implemented locally. The routes require an explicit Workspace ID, check the active client membership on each request, scope all privileged queries by organisation, limit Manager operations, and use optimistic versions for mutations. Checklist template/run creation is atomic through server-role-only database functions, occurrence and checklist status changes write history in database triggers, and occurrence generation remains intentionally unimplemented pending recurrence timezone and catch-up decisions. Migrations have not been applied to any database. Keep the UI and browser storage unchanged until SQL contracts and local database integration tests pass.
 
-This inventory stops before that slice. No recurring-task migration has been started.
+Next, run both schema contracts against local Supabase, add live-database API integration coverage, and review the remaining recurrence ownership/status decisions before any UI cutover or legacy import.

@@ -75,7 +75,7 @@ function badgeClass(status: string, dueDate: string, today: string) {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
-export default function ClientTasksView() {
+export default function ClientTasksView({ includeAssignedTasks = true }: { includeAssignedTasks?: boolean } = {}) {
   return (
     <Suspense
       fallback={
@@ -87,12 +87,12 @@ export default function ClientTasksView() {
         </p>
       }
     >
-      <ClientTasksContent />
+      <ClientTasksContent includeAssignedTasks={includeAssignedTasks} />
     </Suspense>
   );
 }
 
-function ClientTasksContent() {
+function ClientTasksContent({ includeAssignedTasks }: { includeAssignedTasks: boolean }) {
   const searchParams = useSearchParams();
   const workspaceHref = useWorkspaceHref();
   const filter = searchParams.get("filter");
@@ -163,7 +163,7 @@ function ClientTasksContent() {
         nextAction: record.nextAction,
       };
     }),
-    ...assignedTasks
+    ...(includeAssignedTasks ? assignedTasks
       .filter((task) => task.assigned_to === userId && task.status === "accepted")
       .map((task) => ({
         key: `assigned-${task.id}`,
@@ -176,7 +176,7 @@ function ClientTasksContent() {
         dueDate: task.due_date || "",
         kind: "assigned" as const,
         description: task.description || undefined,
-      })),
+      })) : []),
   ];
 
   const visible = rows.filter((row) => {

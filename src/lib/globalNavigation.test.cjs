@@ -75,12 +75,14 @@ const member = { platformRoles: [], memberships: [{ role: "client_user" }] };
 const assistant = { platformRoles: [], memberships: [{ role: "assistant_consultant" }] };
 const main = { platformRoles: ["main_consultant"], memberships: [{ role: "assistant_consultant" }] };
 const withoutAssignment = { platformRoles: ["main_consultant"], memberships: [] };
+process.env.NEXT_PUBLIC_PHASE5_TASK_CAPABILITIES_ENABLED = "true";
+process.env.NEXT_PUBLIC_SERVER_BACKED_MY_WORK_ENABLED = "true";
 
 function destinations(access) {
   return Object.fromEntries(getGlobalNavigationItems(access).map(({ label, href }) => [label, href]));
 }
 
-test("global navigation contains exactly the six approved labels and no workspace names", () => {
+test("global navigation exposes authorised Global workspaces without showing Workspace names", () => {
   const parsed = parseGlobalNavigationAccess({
     status: "authorized",
     platformRoles: [],
@@ -88,7 +90,7 @@ test("global navigation contains exactly the six approved labels and no workspac
   });
   const items = getGlobalNavigationItems(parsed);
   assert.deepEqual(items.map(({ label }) => label), [
-    "Dashboard", "Workspaces", "Calendar", "Reminders", "Settings", "Account",
+    "Dashboard", "Workspaces", "Team Performance", "Accounts", "Notifications", "Calendar", "Settings",
   ]);
   assert.ok(!JSON.stringify(items).includes("Private Company"));
   assert.equal(items[1].href, "/workspaces");
@@ -100,21 +102,36 @@ test("administrator and operational users receive only their existing safe desti
     Dashboard: "/dashboard", Workspaces: "/workspaces", Calendar: null,
     Reminders: null, Settings: "/settings", Account: "/account",
   });
-  for (const access of [manager, member]) {
-    assert.deepEqual(destinations(access), {
-      Dashboard: "/client/global-dashboard", Workspaces: "/workspaces", Calendar: "/client/global-calendar",
-      Reminders: null, Settings: null, Account: "/client/account",
-    });
-  }
+  assert.deepEqual(destinations(manager), {
+    Dashboard: "/client/global-dashboard", Workspaces: "/workspaces", "Team Performance": "/team-performance",
+    Accounts: "/global-accounts", Notifications: "/global-notifications", Calendar: "/client/global-calendar",
+    Settings: "/global-settings",
+  });
+  assert.deepEqual(destinations(member), {
+    Dashboard: "/client/global-dashboard", Workspaces: "/workspaces", "Team Performance": "/team-performance",
+    Accounts: "/global-accounts", Notifications: "/global-notifications", Calendar: "/client/global-calendar", Settings: "/global-settings",
+  });
   assert.deepEqual(destinations(assistant), {
     Dashboard: "/dashboard", Workspaces: "/workspaces", Calendar: "/calendar",
-    Reminders: "/reminders", Settings: null, Account: "/account",
+    Reminders: "/reminders", Settings: "/global-settings", Account: "/account",
   });
+  assert.equal(Object.prototype.hasOwnProperty.call(destinations(administrator), "Team Performance"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(destinations(assistant), "Team Performance"), false);
   assert.equal(destinations(main).Reminders, "/reminders");
   assert.equal(destinations(withoutAssignment).Dashboard, null);
   assert.equal(destinations(withoutAssignment).Calendar, null);
   assert.equal(destinations(withoutAssignment).Settings, "/settings");
   assert.equal(destinations(null).Workspaces, "/workspaces");
+});
+
+test("global notifications stay unavailable when task capabilities are gated", () => {
+  process.env.NEXT_PUBLIC_PHASE5_TASK_CAPABILITIES_ENABLED = "false";
+  assert.equal(destinations(member).Notifications, null);
+  process.env.NEXT_PUBLIC_PHASE5_TASK_CAPABILITIES_ENABLED = "true";
+  process.env.NEXT_PUBLIC_SERVER_BACKED_MY_WORK_ENABLED = "false";
+  assert.equal(destinations(member).Notifications, null);
+  process.env.NEXT_PUBLIC_SERVER_BACKED_MY_WORK_ENABLED = "true";
+  assert.equal(destinations(member).Notifications, "/global-notifications");
 });
 
 test("enabled role-specific destinations remain within existing route guards", () => {
@@ -133,9 +150,18 @@ test("enabled role-specific destinations remain within existing route guards", (
     };
     for (const { href } of getGlobalNavigationItems(source)) {
       if (!href || href === "/workspaces") continue;
-      assert.equal(href.startsWith("/client/")
-        ? canAccessWorkspace(access, "client")
-        : canAccessConsultantRoute(access, href), true, href);
+      const allowed = href === "/global-settings"
+        ? true
+        : href === "/global-accounts"
+          ? source.memberships.some(({ role }) => role === "client_administrator" || role === "client_user")
+        : href === "/global-reminders" || href === "/global-notifications"
+            ? canAccessWorkspace(access, "client")
+          : href === "/team-performance"
+            ? canAccessWorkspace(access, "client")
+          : href.startsWith("/client/")
+            ? canAccessWorkspace(access, "client")
+            : canAccessConsultantRoute(access, href);
+      assert.equal(allowed, true, href);
       assert.notEqual(href, "/client/notifications");
     }
   }
@@ -146,10 +172,10 @@ test("unavailable items are non-interactive and active links expose aria-current
     access: member, pathname: "/client/global-calendar",
   }));
   assert.match(html, /href="\/client\/global-calendar"[^>]*aria-current="page"/);
-  for (const label of ["Reminders", "Settings"]) {
-    assert.match(html, new RegExp(`<span aria-disabled="true"[^>]*>.*?${label}.*?Unavailable</span></span>`));
-  }
-  assert.doesNotMatch(html, /href="\/settings"|href="\/client\/notifications"/);
+  assert.match(html, /href="\/team-performance"/);
+  assert.match(html, /href="\/global-notifications"/);
+  assert.match(html, /href="\/global-settings"/);
+  assert.doesNotMatch(html, /href="\/settings"|href="\/client\/notifications"|>3</);
   assert.equal(isGlobalNavigationItemActive("/workspaces", "/workspaces"), true);
   assert.equal(isGlobalNavigationItemActive("/workspaces-other", "/workspaces"), false);
   assert.equal(isGlobalNavigationItemActive("/client/calendar/day", "/client/calendar"), true);
@@ -195,6 +221,7 @@ test("existing consultant and client workspace links remain separate and reachab
   for (const href of ["/client/dashboard", "/client/records", "/client/work", "/client/team", "/client/reports", "/client/notifications"]) {
     assert.ok(client.includes(`href="${href}"`), href);
   }
+  assert.ok(!client.includes('href="/client/account"'));
   assert.match(client, /aria-label="Global navigation"/);
   assert.match(client, /aria-label="Client workspace navigation"/);
   const memberHtml = renderToStaticMarkup(React.createElement(ClientSidebar, {
@@ -248,6 +275,7 @@ test("authenticated Workspace access response includes the profile display name"
       return {
         getWorkspaceAccess: async () => ({
           status: "authorized",
+          userId: "administrator-user",
           displayName: "Administrator profile",
           platformRoles: ["administrator"],
           memberships: [],
@@ -264,7 +292,9 @@ test("authenticated Workspace access response includes the profile display name"
     delete require.cache[apiPath];
     const response = await require(apiPath).GET();
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).displayName, "Administrator profile");
+    const body = await response.json();
+    assert.equal(body.userId, "administrator-user");
+    assert.equal(body.displayName, "Administrator profile");
   } finally {
     Module._load = load;
     delete require.cache[apiPath];

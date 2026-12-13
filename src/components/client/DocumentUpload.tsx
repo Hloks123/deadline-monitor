@@ -128,7 +128,7 @@ function upload(workspace: string, entry: Entry, folderId: string | null, onProg
 
 export default function DocumentUpload({
   workspace, folders, versions, activeDocumentIds, options, createFolder, refresh, defaultFolderId = null,
-  initialBatch = null, onInitialBatchConsumed, useOriginalNames = true,
+  initialBatch = null, onInitialBatchConsumed, useOriginalNames = true, queueNamespace = "", lockedFolderId = null, onUploaded,
 }: {
   workspace: string; folders: Folder[]; versions: Version[];
   activeDocumentIds: string[];
@@ -139,6 +139,9 @@ export default function DocumentUpload({
   initialBatch?: UploadPreset | null;
   onInitialBatchConsumed?: (batchId: string) => void;
   useOriginalNames?: boolean;
+  queueNamespace?: string;
+  lockedFolderId?: string | null;
+  onUploaded?: (versionId: string, fileName: string) => Promise<void>;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState("");
@@ -187,11 +190,12 @@ export default function DocumentUpload({
   useEffect(() => {
     const active = { current: true };
     cancelled.current = false;
-    void listPersistedUploads(workspace).then((saved) => {
+    void listPersistedUploads(workspace, queueNamespace).then((saved) => {
       if (!active.current) return;
       const restored = saved.map((entry) => {
         const normalized: Entry = {
-          ...entry, requestStarted: entry.requestStarted ?? (entry.state === "uploading" || entry.state === "failed"),
+          ...entry, queueNamespace, folderId: lockedFolderId ?? entry.folderId,
+          requestStarted: entry.requestStarted ?? (entry.state === "uploading" || entry.state === "failed"),
           retryKeyRotated: entry.retryKeyRotated ?? false,
         };
         if (normalized.state !== "uploading") return normalized;
@@ -215,7 +219,7 @@ export default function DocumentUpload({
       })();
     }).catch((cause) => { if (active.current) setError(cause instanceof Error ? cause.message : "Saved uploads could not be restored."); });
     return () => { active.current = false; cancelled.current = true; };
-  }, [ensureBatch, recordResult, workspace]);
+  }, [ensureBatch, lockedFolderId, queueNamespace, recordResult, workspace]);
   function change(id: string, patch: Partial<Entry>) {
     const existing = entriesRef.current.find((entry) => entry.id === id);
     if (!existing) return;
@@ -265,10 +269,10 @@ export default function DocumentUpload({
           entriesRef.current.some((entry) => entry.checksum === hash || entry.file.name.toLowerCase() === file.name.toLowerCase()) ||
           prepared.filter((item) => item.hash === hash || item.file.name.toLowerCase() === file.name.toLowerCase()).length > 1;
         return {
-          id: crypto.randomUUID(), batchId, workspaceId: workspace, file,
-          relativePath: preset?.relativePath ?? file.webkitRelativePath ?? "", checksum: hash,
+          id: crypto.randomUUID(), batchId, workspaceId: workspace, queueNamespace, file,
+          relativePath: lockedFolderId ? "" : preset?.relativePath ?? file.webkitRelativePath ?? "", checksum: hash,
           displayName: preset?.displayName ?? (useOriginalNames ? file.name : file.name.replace(/\.[^.]+$/, "")),
-          category: preset?.category ?? "", folderId: preset?.folderId ?? defaultFolderId ?? "",
+          category: preset?.category ?? "", folderId: lockedFolderId ?? preset?.folderId ?? defaultFolderId ?? "",
           issueDate: preset?.issueDate ?? "", expiryDate: preset?.expiryDate ?? "",
           expiryOverride: Boolean(preset?.expiryDate),
           responsibleId: preset?.responsibleId ?? "", recordIds: preset?.recordIds ?? [],
@@ -343,6 +347,15 @@ export default function DocumentUpload({
         }
         const versionId = await upload(workspace, entry, parent, (progress) => change(entry.id, { progress }));
         change(entry.id, { state: "uploaded", progress: 100, versionId });
+        if (onUploaded) {
+          try {
+            await onUploaded(versionId, entry.file.name);
+          } catch (cause) {
+            setError(cause instanceof Error
+              ? `The file uploaded, but task activity could not be recorded: ${cause.message}`
+              : "The file uploaded, but task activity could not be recorded.");
+          }
+        }
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : "Upload failed.";
         if (message.includes("uploaded concurrently")) {
@@ -404,7 +417,7 @@ export default function DocumentUpload({
         <span>{entries.filter((entry) => entry.state === "pending" && selectedIds.includes(entry.id)).length} selected</span>
       </div>
       <p className="text-sm">Individual expiry dates are preserved. Blank bulk expiry leaves dates unchanged.</p>
-      <label>Destination <select className={input} value={bulkFolder} disabled={busy} onChange={(event) => setBulkFolder(event.target.value)}>
+      <label>Destination <select aria-label="Upload destination" className={input} value={lockedFolderId ?? bulkFolder} disabled={busy || lockedFolderId !== null} onChange={(event) => setBulkFolder(event.target.value)}>
         <option value="">Unfiled</option>{folders.filter((folder) => !folder.archived_at).map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
       </select></label>{" "}
       <label>Responsible person <select className={input} value={bulkResponsible} disabled={busy} onChange={(event) => setBulkResponsible(event.target.value)}>
@@ -419,7 +432,7 @@ export default function DocumentUpload({
         let needsReview = false;
         for (const entry of entries.filter((item) => selectedIds.includes(item.id) && item.state === "pending")) {
           const result = bulkUploadPatch(entry, entries, versions, activeDocumentIds, {
-            folder: bulkFolder, responsible: bulkResponsible, expiry: bulkExpiry, decision: bulkDecision,
+            folder: lockedFolderId ?? bulkFolder, responsible: bulkResponsible, expiry: bulkExpiry, decision: bulkDecision,
           });
           needsReview ||= result.needsReview;
           change(entry.id, result.patch);
@@ -446,7 +459,7 @@ export default function DocumentUpload({
         {editingId === entry.id && <UploadDetailsDialog onClose={() => setEditingId("")}><div className="flex flex-wrap gap-2">
           <label>Display name <input className={input} value={entry.displayName} maxLength={200} disabled={locked} onChange={(event) => change(entry.id, { displayName: event.target.value })} /></label>
           <label>Category <input className={input} value={entry.category} maxLength={200} disabled={locked} onChange={(event) => change(entry.id, { category: event.target.value })} /></label>
-          <label>Destination <select className={input} value={entry.folderId} disabled={locked} onChange={(event) => change(entry.id, { folderId: event.target.value })}>
+          <label>Destination <select aria-label={`Upload destination for ${entry.file.name}`} className={input} value={lockedFolderId ?? entry.folderId} disabled={locked || lockedFolderId !== null} onChange={(event) => change(entry.id, { folderId: event.target.value })}>
             <option value="">Unfiled</option>{folders.filter((folder) => !folder.archived_at).map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
           </select></label>
           <label>Issue date <input className={input} type="date" value={entry.issueDate} disabled={locked} onChange={(event) => change(entry.id, { issueDate: event.target.value })} /></label>

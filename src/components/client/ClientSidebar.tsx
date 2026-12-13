@@ -23,6 +23,10 @@ type ClientSidebarProps = {
   jobTitle: string;
   isSeniorManager: boolean;
   workspaceId?: string;
+  workspaceType?: string;
+  primaryBrandColor?: string | null;
+  accentBrandColor?: string | null;
+  brandLogoUrl?: string;
 };
 
 export default function ClientSidebar({
@@ -33,11 +37,16 @@ export default function ClientSidebar({
   jobTitle,
   isSeniorManager,
   workspaceId,
+  workspaceType,
+  primaryBrandColor,
+  accentBrandColor,
+  brandLogoUrl,
 }: ClientSidebarProps) {
   const pathname = usePathname();
   const workspaceItems = getWorkspaceNavigationItems(
-    "manager",
+    isSeniorManager ? "manager" : "member",
     workspaceId,
+    workspaceType,
   );
 
   return (
@@ -57,17 +66,18 @@ export default function ClientSidebar({
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1">
               <Image
-                src="/deadline-monitor-logo.png"
-                alt="Deadline-Monitor logo"
+                src={brandLogoUrl || "/deadline-monitor-logo.png"}
+                alt={brandLogoUrl ? `${organisationName || "Workspace"} logo` : "Deadline-Monitor logo"}
                 width={44}
                 height={44}
                 priority
+                unoptimized={Boolean(brandLogoUrl)}
                 className="h-full w-full object-contain"
               />
             </span>
             <span className="min-w-0">
               <span className="block truncate text-[17px] font-bold tracking-tight">
-                Deadline-Monitor
+                {brandLogoUrl ? organisationName || "Workspace" : "Deadline-Monitor"}
               </span>
               <span className="mt-1 block truncate text-[10px] font-bold uppercase tracking-wider text-teal-400">
                 Client Workspace
@@ -159,6 +169,11 @@ export default function ClientSidebar({
                       ? "border-teal-300 bg-teal-700 text-white"
                       : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                   }`}
+                  style={active && primaryBrandColor ? {
+                    backgroundColor: primaryBrandColor,
+                    borderColor: accentBrandColor || primaryBrandColor,
+                    color: getContrastColor(primaryBrandColor),
+                  } : undefined}
                 >
                   <span
                     aria-hidden="true"
@@ -207,6 +222,11 @@ export default function ClientSidebar({
                           ? "border-teal-300 bg-teal-700 text-white"
                           : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                       }`}
+                      style={active && primaryBrandColor ? {
+                        backgroundColor: primaryBrandColor,
+                        borderColor: accentBrandColor || primaryBrandColor,
+                        color: getContrastColor(primaryBrandColor),
+                      } : undefined}
                     >
                       <span
                         aria-hidden="true"
@@ -238,6 +258,11 @@ export default function ClientSidebar({
                         ? "border-teal-300 bg-teal-700 text-white"
                         : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white"
                     }`}
+                    style={pathname === "/client/team" && primaryBrandColor ? {
+                      backgroundColor: primaryBrandColor,
+                      borderColor: accentBrandColor || primaryBrandColor,
+                      color: getContrastColor(primaryBrandColor),
+                    } : undefined}
                   >
                     <span
                       aria-hidden="true"
@@ -286,24 +311,6 @@ export default function ClientSidebar({
             </span>
           </div>
 
-          <Link
-            href="/client/account"
-            onClick={onNavigate}
-            aria-current={
-              pathname === "/client/account"
-                ? "page"
-                : undefined
-            }
-            className={`mt-1 flex min-h-[36px] items-center gap-3 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
-              pathname === "/client/account"
-                ? "bg-slate-800 text-white"
-                : "text-slate-300 hover:bg-slate-800 hover:text-white"
-            }`}
-          >
-            <span aria-hidden="true">◉</span>
-            Account
-          </Link>
-
           <SignOutButton
             onNavigate={onNavigate}
           />
@@ -311,4 +318,19 @@ export default function ClientSidebar({
       </div>
     </aside>
   );
+}
+
+function getContrastColor(hexColor: string) {
+  const channels = hexColor.slice(1).match(/.{2}/g)?.map(
+    (channel) => parseInt(channel, 16) / 255,
+  );
+  if (!channels || channels.length !== 3) return "#ffffff";
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179
+    ? "#111827"
+    : "#ffffff";
 }

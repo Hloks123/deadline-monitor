@@ -1,7 +1,11 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
+import ServerBackedWorkTracker from "@/components/client/work/ServerBackedWorkTracker";
+import useWorkspaceHref from "@/components/client/useWorkspaceHref";
+import { workTrackerFeatureEnabled } from "@/lib/workTracker";
 import {
   addResponsiblePerson,
   carryForwardChecklistItem,
@@ -21,7 +25,7 @@ import {
 } from "@/lib/clientWorkspaceStore";
 
 const fieldClass = "mt-1 min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100";
-const statusOptions: ChecklistStatus[] = ["Not Started", "In Progress", "Scheduled", "Awaiting Confirmation", "Completed", "Skipped", "Blocked", "Overdue", "Carry Forward"];
+const statusOptions: ChecklistStatus[] = ["Not Started", "In Progress", "Scheduled", "Waiting", "On Hold", "Under Review", "Awaiting Confirmation", "Completed", "Skipped", "Blocked", "Overdue", "Carry Forward"];
 const periods: TrackerPeriod[] = ["Daily checklist", "Weekly tracker", "Monthly tracker", "Custom tracker"];
 function isOpen(status: ChecklistStatus) {
   return !["Completed", "Skipped", "Carry Forward"].includes(status);
@@ -65,6 +69,7 @@ type ItemValues = {
   trackerId: string;
   task: string;
   responsiblePersonId: string;
+  responsiblePersonIds: string[];
   targetDate: string;
   targetTime: string;
   status: ChecklistStatus;
@@ -74,15 +79,32 @@ type ItemValues = {
   completionEvidence: string;
   reminderPreference: ReminderDelivery;
   clientCanSkip: boolean;
+  progressPercent: number;
+  workstream: string;
+  dependencies: string;
+  linkedTaskId: string;
+  documentFolderId: string;
+  documentLink: string;
+  reviewRequired: boolean;
 };
 
 const emptyItem = (trackerId = "", responsiblePersonId = ""): ItemValues => ({
-  trackerId, task: "", responsiblePersonId, targetDate: localDate(), targetTime: "17:00",
+  trackerId, task: "", responsiblePersonId, responsiblePersonIds: responsiblePersonId ? [responsiblePersonId] : [],
+  targetDate: localDate(), targetTime: "17:00",
   status: "Not Started", priority: "Medium", progressNotes: "", nextAction: "",
   completionEvidence: "", reminderPreference: "In-app only", clientCanSkip: false,
+  progressPercent: 0, workstream: "", dependencies: "", linkedTaskId: "",
+  documentFolderId: "", documentLink: "", reviewRequired: false,
 });
 
 export default function ClientWorkTrackerPage() {
+  return workTrackerFeatureEnabled
+    ? <ServerBackedWorkTracker />
+    : <LocalWorkTrackerPage />;
+}
+
+function LocalWorkTrackerPage() {
+  const workspaceHref = useWorkspaceHref();
   const [state, setState] = useState<ClientWorkspaceState>({
     organisationId: "",
     people: [],
@@ -143,6 +165,9 @@ export default function ClientWorkTrackerPage() {
   const activeTrackers = state.trackers.filter((tracker) => tracker.status === "Active").length;
   const cards = [
     { label: "Active trackers", value: activeTrackers },
+    { label: "Open actions", value: state.items.filter((item) => isOpen(item.status)).length },
+    { label: "Completed actions", value: state.items.filter((item) => item.status === "Completed").length },
+    { label: "Average progress", value: `${state.items.length ? Math.round(state.items.reduce((sum, item) => sum + (item.progressPercent ?? (item.status === "Completed" ? 100 : 0)), 0) / state.items.length) : 0}%` },
     { label: "Tasks due today", value: dueToday },
     { label: "Overdue", value: overdue },
     { label: "Blocked", value: blocked },
@@ -184,6 +209,7 @@ export default function ClientWorkTrackerPage() {
       trackerId: item.trackerId,
       task: item.task,
       responsiblePersonId: item.responsiblePersonId,
+      responsiblePersonIds: item.responsiblePersonIds?.length ? item.responsiblePersonIds : (item.responsiblePersonId ? [item.responsiblePersonId] : []),
       targetDate: item.targetDate,
       targetTime: item.targetTime || "17:00",
       status: item.status,
@@ -193,6 +219,13 @@ export default function ClientWorkTrackerPage() {
       completionEvidence: item.completionEvidence || "",
       reminderPreference: item.reminderPreference,
       clientCanSkip: item.clientCanSkip || false,
+      progressPercent: item.progressPercent ?? (item.status === "Completed" ? 100 : 0),
+      workstream: item.workstream || "",
+      dependencies: item.dependencies || "",
+      linkedTaskId: item.linkedTaskId || "",
+      documentFolderId: item.documentFolderId || "",
+      documentLink: item.documentLink || "",
+      reviewRequired: item.reviewRequired || false,
     });
     setShowItemForm(true);
   }
@@ -249,11 +282,19 @@ export default function ClientWorkTrackerPage() {
     { name: "Daily Operations Checklist", description: "A lightweight daily checklist for recurring operational follow-ups.", periodType: "Daily checklist" },
     { name: "Weekly Work Tracker", description: "A weekly plan for assigned tasks, reviews and follow-ups.", periodType: "Weekly tracker" },
     { name: "Monthly Reporting Tracker", description: "A monthly schedule for recurring reporting and review actions.", periodType: "Monthly tracker" },
+    {
+      name: "Deadline Monitor Enhanced Work Tracker",
+      description: "Template workbook structure: summary dashboard, action register, multi-person assignments, target dates, priorities, statuses, progress, overdue health, task/document links, dependencies and activity history.",
+      periodType: "Custom tracker",
+    },
   ];
 
   return (
     <ClientWorkspaceShell title="Work Tracker">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
+        <div>
+          <Link href={workspaceHref("/client/work")} className="dm-toolbar-button">← Back to My Work</Link>
+        </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div><h2 className="text-xl font-bold text-slate-950">Organisation work tracker</h2><p className="mt-1 text-sm text-slate-600">Manage fictional client-owned deliverables and checklists. Reminder settings do not send email.</p></div>
           <button type="button" onClick={() => { setTrackerTab("active"); setTrackerEdit(undefined); setTrackerValues(emptyTracker(state.people[0]?.id || "")); setShowTrackerForm(true); }} className="min-h-[44px] cursor-pointer rounded-lg bg-teal-700 px-4 font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">+ Create Tracker</button>
@@ -264,7 +305,10 @@ export default function ClientWorkTrackerPage() {
           {(["active", "templates"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={trackerTab === tab} onClick={() => { setTrackerTab(tab); setShowItemForm(false); }} className={`min-h-[44px] cursor-pointer border-b-2 px-4 text-sm font-semibold ${trackerTab === tab ? "border-teal-700 text-teal-900" : "border-transparent text-slate-600 hover:text-slate-900"}`}>{tab === "active" ? "Active Trackers" : "Templates"}</button>)}
         </div>
         {trackerTab === "templates" && <section aria-label="Tracker templates" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {trackerTemplates.map((template) => <article key={template.name} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-bold uppercase tracking-wide text-teal-800">{template.periodType}</p><h2 className="mt-1 font-bold text-slate-950">{template.name}</h2><p className="mt-2 text-sm text-slate-600">{template.description}</p><button type="button" onClick={() => { setTrackerTab("active"); setTrackerEdit(undefined); setTrackerValues({ ...emptyTracker(state.people[0]?.id || ""), name: template.name, description: template.description, periodType: template.periodType }); setShowTrackerForm(true); }} className="mt-4 min-h-[40px] cursor-pointer rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50">Create from template</button></article>)}
+          {trackerTemplates.map((template) => {
+            const enhancedTemplate = template.name === "Deadline Monitor Enhanced Work Tracker";
+            return <article key={template.name} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-xs font-bold uppercase tracking-wide text-teal-800">{template.periodType}</p><h2 className="mt-1 font-bold text-slate-950">{template.name}</h2><p className="mt-2 text-sm text-slate-600">{template.description}</p>{enhancedTemplate && !workTrackerFeatureEnabled && <p className="mt-3 text-xs text-amber-800">Server-backed creation is disabled until the Development schema is verified.</p>}<button type="button" disabled={enhancedTemplate && !workTrackerFeatureEnabled} onClick={() => { setTrackerTab("active"); setTrackerEdit(undefined); setTrackerValues({ ...emptyTracker(state.people[0]?.id || ""), name: template.name, description: template.description, periodType: template.periodType }); setShowTrackerForm(true); }} className="mt-4 min-h-[40px] cursor-pointer rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">{enhancedTemplate ? "Create action register" : "Create from template"}</button></article>;
+          })}
         </section>}
         {trackerTab === "active" && <>
         <section aria-label="Work tracker summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map((card) => <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><p className="text-sm font-semibold text-slate-500">{card.label}</p><p className="mt-1 text-2xl font-bold text-slate-950">{card.value}</p></div>)}</section>
@@ -273,7 +317,11 @@ export default function ClientWorkTrackerPage() {
 
         {showTrackerForm && <form onSubmit={submitTracker} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3"><h3 className="text-lg font-bold sm:col-span-2 lg:col-span-3">{trackerEdit ? "Edit tracker" : "Create work tracker"}</h3><label className="text-sm font-semibold">Tracker name<input required maxLength={120} value={trackerValues.name} onChange={(event) => setTrackerValues({ ...trackerValues, name: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Period type<select value={trackerValues.periodType} onChange={(event) => setTrackerValues({ ...trackerValues, periodType: event.target.value as TrackerPeriod })} className={fieldClass}>{periods.map((period) => <option key={period}>{period}</option>)}</select></label><label className="text-sm font-semibold">Owner<select required value={trackerValues.ownerId} onChange={(event) => setTrackerValues({ ...trackerValues, ownerId: event.target.value })} className={fieldClass}><option value="">Select a responsible person</option>{state.people.filter((person) => person.active).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label className="text-sm font-semibold">Start date<input required type="date" value={trackerValues.startDate} onChange={(event) => setTrackerValues({ ...trackerValues, startDate: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">End date<input required type="date" value={trackerValues.endDate} onChange={(event) => setTrackerValues({ ...trackerValues, endDate: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Reminder preference<select value={trackerValues.reminderPreference} onChange={(event) => setTrackerValues({ ...trackerValues, reminderPreference: event.target.value as ReminderDelivery })} className={fieldClass}><option>In-app only</option><option>Email and in-app</option><option>No reminder</option></select></label><label className="text-sm font-semibold">Tracker status<select value={trackerValues.status} onChange={(event) => setTrackerValues({ ...trackerValues, status: event.target.value as TrackerValues["status"] })} className={fieldClass}><option>Draft</option><option>Active</option><option>Completed</option><option>Archived</option></select></label><label className="text-sm font-semibold sm:col-span-2 lg:col-span-3">Description (optional)<textarea maxLength={500} rows={2} value={trackerValues.description} onChange={(event) => setTrackerValues({ ...trackerValues, description: event.target.value })} className={`${fieldClass} py-2`} /></label><div className="flex gap-2 sm:col-span-2 lg:col-span-3"><button className="min-h-[42px] rounded-lg bg-teal-600 px-4 font-semibold text-white">Save tracker</button><button type="button" onClick={() => setShowTrackerForm(false)} className="min-h-[42px] rounded-lg border px-4">Cancel</button></div></form>}
 
-        {showItemForm && <form onSubmit={submitItem} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3"><h3 className="text-lg font-bold sm:col-span-2 lg:col-span-3">{itemEdit ? "Edit checklist item" : "Add checklist item"}</h3><label className="text-sm font-semibold">Tracker<select required value={itemValues.trackerId} onChange={(event) => setItemValues({ ...itemValues, trackerId: event.target.value })} className={fieldClass}><option value="">Select a tracker</option>{state.trackers.filter((tracker) => tracker.status !== "Archived").map((tracker) => <option key={tracker.id} value={tracker.id}>{tracker.name}</option>)}</select></label><label className="text-sm font-semibold">Task or deliverable<input required maxLength={160} value={itemValues.task} onChange={(event) => setItemValues({ ...itemValues, task: event.target.value })} className={fieldClass} /></label><div><label className="text-sm font-semibold">Responsible person<select required value={itemValues.responsiblePersonId} onChange={(event) => setItemValues({ ...itemValues, responsiblePersonId: event.target.value })} className={fieldClass}><option value="">Select a responsible person</option>{state.people.filter((person) => person.active).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><button type="button" onClick={() => setShowPersonForm(!showPersonForm)} className="mt-1 min-h-[32px] cursor-pointer text-xs font-semibold text-teal-800 underline">{showPersonForm ? "Close person form" : "+ Add responsible person"}</button></div><label className="text-sm font-semibold">Target date<input required type="date" value={itemValues.targetDate} onChange={(event) => setItemValues({ ...itemValues, targetDate: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Target time<input type="time" value={itemValues.targetTime} onChange={(event) => setItemValues({ ...itemValues, targetTime: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Priority<select value={itemValues.priority} onChange={(event) => setItemValues({ ...itemValues, priority: event.target.value as WorkPriority })} className={fieldClass}><option>High</option><option>Medium</option><option>Low</option></select></label>        <label className="text-sm font-semibold">Status<select value={itemValues.status} onChange={(event) => setItemValues({ ...itemValues, status: event.target.value as ChecklistStatus })} className={fieldClass}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></label><label className="text-sm font-semibold">Reminder preference<select value={itemValues.reminderPreference} onChange={(event) => setItemValues({ ...itemValues, reminderPreference: event.target.value as ReminderDelivery })} className={fieldClass}><option>In-app only</option><option>Email and in-app</option><option>No reminder</option></select></label><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={itemValues.clientCanSkip} onChange={(event) => setItemValues({ ...itemValues, clientCanSkip: event.target.checked })} className="h-4 w-4" />Client may skip this item with a reason</label><label className="text-sm font-semibold">Next action<input maxLength={160} value={itemValues.nextAction} onChange={(event) => setItemValues({ ...itemValues, nextAction: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold sm:col-span-2 lg:col-span-3">Progress / completion notes (text only)<textarea maxLength={500} rows={2} value={itemValues.progressNotes} onChange={(event) => setItemValues({ ...itemValues, progressNotes: event.target.value })} className={`${fieldClass} py-2`} placeholder="No confidential document contents." /></label><div className="flex gap-2 sm:col-span-2 lg:col-span-3"><button className="min-h-[42px] rounded-lg bg-teal-600 px-4 font-semibold text-white">Save checklist item</button><button type="button" onClick={() => setShowItemForm(false)} className="min-h-[42px] rounded-lg border px-4">Cancel</button></div></form>}
+        {showItemForm && <form onSubmit={submitItem} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3"><h3 className="text-lg font-bold sm:col-span-2 lg:col-span-3">{itemEdit ? "Edit action" : "Add action"}</h3><label className="text-sm font-semibold">Tracker<select required value={itemValues.trackerId} onChange={(event) => setItemValues({ ...itemValues, trackerId: event.target.value })} className={fieldClass}><option value="">Select a tracker</option>{state.trackers.filter((tracker) => tracker.status !== "Archived").map((tracker) => <option key={tracker.id} value={tracker.id}>{tracker.name}</option>)}</select></label><label className="text-sm font-semibold">Workstream / client<input maxLength={160} value={itemValues.workstream} onChange={(event) => setItemValues({ ...itemValues, workstream: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold sm:col-span-2">Decision / action item<input required maxLength={160} value={itemValues.task} onChange={(event) => setItemValues({ ...itemValues, task: event.target.value })} className={fieldClass} /></label><fieldset className="sm:col-span-2 lg:col-span-3"><legend className="text-sm font-semibold">Responsible persons</legend><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{state.people.filter((person) => person.active).map((person) => <label key={person.id} className="flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm"><input type="checkbox" checked={itemValues.responsiblePersonIds.includes(person.id)} onChange={(event) => setItemValues((current) => ({
+              ...current,
+              responsiblePersonId: event.target.checked ? person.id : (current.responsiblePersonIds.find((id) => id !== person.id) || ""),
+              responsiblePersonIds: event.target.checked ? [...current.responsiblePersonIds.filter((id) => id !== person.id), person.id] : current.responsiblePersonIds.filter((id) => id !== person.id),
+            }))} />{person.name}</label>)}</div><button type="button" onClick={() => setShowPersonForm(!showPersonForm)} className="mt-2 min-h-[32px] cursor-pointer text-xs font-semibold text-teal-800 underline">{showPersonForm ? "Close person form" : "+ Add responsible person"}            </button></fieldset><label className="text-sm font-semibold">Target date<input required type="date" value={itemValues.targetDate} onChange={(event) => setItemValues({ ...itemValues, targetDate: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Target time<input type="time" value={itemValues.targetTime} onChange={(event) => setItemValues({ ...itemValues, targetTime: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Progress %<input type="number" min={0} max={100} value={itemValues.progressPercent} onChange={(event) => setItemValues({ ...itemValues, progressPercent: Math.max(0, Math.min(100, Number(event.target.value) || 0)) })} className={fieldClass} /></label><label className="text-sm font-semibold">Priority<select value={itemValues.priority} onChange={(event) => setItemValues({ ...itemValues, priority: event.target.value as WorkPriority })} className={fieldClass}><option>High</option><option>Medium</option><option>Low</option><option>None</option></select></label>        <label className="text-sm font-semibold">Status<select value={itemValues.status} onChange={(event) => setItemValues({ ...itemValues, status: event.target.value as ChecklistStatus })} className={fieldClass}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></label><label className="text-sm font-semibold">Reminder preference<select value={itemValues.reminderPreference} onChange={(event) => setItemValues({ ...itemValues, reminderPreference: event.target.value as ReminderDelivery })} className={fieldClass}><option>In-app only</option><option>Email and in-app</option><option>No reminder</option></select></label><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={itemValues.clientCanSkip} onChange={(event) => setItemValues({ ...itemValues, clientCanSkip: event.target.checked })} className="h-4 w-4" />Client may skip this item with a reason</label>            <label className="text-sm font-semibold">Next action<input maxLength={160} value={itemValues.nextAction} onChange={(event) => setItemValues({ ...itemValues, nextAction: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Linked task ID<input maxLength={100} value={itemValues.linkedTaskId} onChange={(event) => setItemValues({ ...itemValues, linkedTaskId: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold">Document folder / link<input maxLength={500} value={itemValues.documentFolderId || itemValues.documentLink} onChange={(event) => setItemValues({ ...itemValues, documentFolderId: event.target.value, documentLink: event.target.value })} className={fieldClass} /></label><label className="text-sm font-semibold sm:col-span-2">Dependencies / notes<input maxLength={500} value={itemValues.dependencies} onChange={(event) => setItemValues({ ...itemValues, dependencies: event.target.value })} className={fieldClass} /></label><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={itemValues.reviewRequired} onChange={(event) => setItemValues({ ...itemValues, reviewRequired: event.target.checked })} className="h-4 w-4" />Review required</label><label className="text-sm font-semibold sm:col-span-2 lg:col-span-3">Progress / completion notes (text only)<textarea maxLength={500} rows={2} value={itemValues.progressNotes} onChange={(event) => setItemValues({ ...itemValues, progressNotes: event.target.value })} className={`${fieldClass} py-2`} placeholder="No confidential document contents." /></label><div className="flex gap-2 sm:col-span-2 lg:col-span-3">            <button className="min-h-[42px] rounded-lg bg-teal-600 px-4 font-semibold text-white">Save action</button><button type="button" onClick={() => setShowItemForm(false)} className="min-h-[42px] rounded-lg border px-4">Cancel</button></div></form>}
 
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -288,7 +336,7 @@ export default function ClientWorkTrackerPage() {
           <div className="space-y-3">
             {visibleItems.map((item) => <article key={item.id} className="rounded-xl border border-slate-200 p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex min-w-0 gap-3"><input type="checkbox" aria-label={`Select ${item.task} for duplication`} checked={selectedItems.includes(item.id)} disabled={["Completed", "Skipped", "Carry Forward"].includes(item.status) || item.trackerId !== selectedTracker} onChange={(event) => setSelectedItems(event.target.checked ? [...selectedItems, item.id] : selectedItems.filter((id) => id !== item.id))} className="mt-1 h-4 w-4" /><div><h3 className="font-bold text-slate-950">{item.task}</h3><p className="mt-1 text-sm text-slate-600">{state.trackers.find((tracker) => tracker.id === item.trackerId)?.name} · {item.responsiblePersonName} · Due {item.targetDate} {item.targetTime}</p><p className="mt-1 text-sm text-slate-700">Status: <strong>{item.status}</strong> · Priority: <strong>{item.priority}</strong>{item.nextAction ? ` · Next: ${item.nextAction}` : ""}</p>{item.blockedReason && <p className="mt-1 text-sm text-amber-800">Blocked: {item.blockedReason}</p>}{item.carryForwardReason && <p className="mt-1 text-sm text-slate-600">Carry-forward reason: {item.carryForwardReason}</p>}{item.progressNotes && <p className="mt-1 text-sm text-slate-600">Progress: {item.progressNotes}</p>}</div></div>
+                <div className="flex min-w-0 gap-3"><input type="checkbox" aria-label={`Select ${item.task} for duplication`} checked={selectedItems.includes(item.id)} disabled={["Completed", "Skipped", "Carry Forward"].includes(item.status) || item.trackerId !== selectedTracker} onChange={(event) => setSelectedItems(event.target.checked ? [...selectedItems, item.id] : selectedItems.filter((id) => id !== item.id))} className="mt-1 h-4 w-4" /><div><h3 className="font-bold text-slate-950">{item.task}</h3><p className="mt-1 text-sm text-slate-600">{state.trackers.find((tracker) => tracker.id === item.trackerId)?.name} · {(item.responsiblePersonIds?.length ? item.responsiblePersonIds.map((id) => state.people.find((person) => person.id === id)?.name).filter(Boolean).join(", ") : item.responsiblePersonName) || "Unassigned"} · Due {item.targetDate} {item.targetTime}</p><p className="mt-1 text-sm text-slate-700">Status: <strong>{item.status}</strong> · Priority: <strong>{item.priority}</strong> · Progress: <strong>{item.progressPercent ?? (item.status === "Completed" ? 100 : 0)}%</strong>{item.nextAction ? ` · Next: ${item.nextAction}` : ""}</p>{item.targetDate && item.targetDate < today && isOpen(item.status) && <p className="mt-1 text-sm font-semibold text-red-700">Overdue</p>}{item.blockedReason && <p className="mt-1 text-sm text-amber-800">Blocked: {item.blockedReason}</p>}{item.carryForwardReason && <p className="mt-1 text-sm text-slate-600">Carry-forward reason: {item.carryForwardReason}</p>}{item.progressNotes && <p className="mt-1 text-sm text-slate-600">Progress: {item.progressNotes}</p>}</div></div>
                 <div className="flex shrink-0 flex-wrap gap-2"><button type="button" onClick={() => editItem(item)} className="min-h-[38px] rounded-lg border px-3 text-sm font-semibold">Edit</button>{item.status !== "In Progress" && item.status !== "Completed" && <button type="button" onClick={() => changeItemStatus(item, "In Progress")} className="min-h-[38px] rounded-lg border px-3 text-sm font-semibold">Start</button>}{item.status !== "Completed" && <button type="button" onClick={() => changeItemStatus(item, "Completed", completionEvidence[item.id])} className="min-h-[38px] rounded-lg bg-teal-600 px-3 text-sm font-semibold text-white">Complete</button>}{item.status !== "Completed" && <button type="button" onClick={() => setBlock({ id: item.id, reason: "" })} className="min-h-[38px] rounded-lg border border-amber-300 px-3 text-sm font-semibold text-amber-900">Block</button>}{item.status !== "Completed" && <button type="button" onClick={() => setCarry({ id: item.id, date: localDate(new Date(Date.now() + 7 * 86400000)), reason: "" })} className="min-h-[38px] rounded-lg border px-3 text-sm font-semibold">Carry forward</button>}{item.status === "Not Started" && <button type="button" onClick={() => { if (deleteDraftChecklistItem(item.id)) setMessage("Draft checklist item removed and audited."); }} className="min-h-[38px] rounded-lg border border-red-200 px-3 text-sm font-semibold text-red-800">Delete draft</button>}</div>
               </div>
               {item.status !== "Completed" && <label className="mt-3 block text-sm font-semibold text-slate-700">Completion evidence (text only; required to complete)<textarea rows={2} maxLength={500} value={completionEvidence[item.id] || ""} onChange={(event) => setCompletionEvidence({ ...completionEvidence, [item.id]: event.target.value })} className={`${fieldClass} py-2`} placeholder="Brief operational confirmation, not document contents" /></label>}

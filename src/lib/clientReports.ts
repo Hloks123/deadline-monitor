@@ -1,6 +1,7 @@
-import { Document, Footer, HeadingLevel, PageNumber, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
+import { Document, HeadingLevel, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx-js-style";
+import { createDocxBrandingFooter } from "./docxBranding";
 import {
   businessDateKey,
   clientBusinessToday,
@@ -13,6 +14,19 @@ import {
   shiftClientDate,
 } from "@/lib/clientWorkspaceSelectors";
 import type { ClientWorkspaceData } from "@/components/client/useClientWorkspaceData";
+import {
+  createPdfReportDetails,
+  drawBrandedReportFooters,
+  drawBrandedReportHeader,
+  drawBrandedReportNotes,
+  drawBrandedReportTable,
+  drawReportSummaryIndicators,
+  loadDeadlineMonitorLogo,
+  loadWorkspacePreparerBranding,
+  loadWorkspaceReportBranding,
+  type WorkspacePreparerBranding,
+  type WorkspaceReportBranding,
+} from "@/lib/pdfReportTemplate";
 
 export type ClientReportPeriod = "auto" | "today" | "week" | "month" | "7" | "30" | "60" | "90" | "180" | "365" | "custom";
 export type ClientReportFormat = "xlsx" | "csv" | "docx" | "pdf";
@@ -39,6 +53,7 @@ export type ClientReportDefinition = {
 };
 
 export const clientReportSections: ClientReportDefinition[] = [
+  { id: "work-tracker", title: "Work Tracker", description: "Assigned Work Tracker actions, targets, responsible people, priorities and progress.", section: "THIS WEEK", dataset: "tasks", automaticPeriod: "auto" },
   { id: "today-task-schedule", title: "Today's Task Schedule", description: "Client-visible tasks and checklist work scheduled today.", section: "TODAY", dataset: "tasks", automaticPeriod: "today" },
   { id: "overdue-work", title: "Overdue Work", description: "Open tasks, checklist actions and expired records.", section: "TODAY", dataset: "tasks", automaticPeriod: "auto" },
   { id: "expired-records", title: "Expired Records", description: "Expired monitored records that still require action.", section: "TODAY", dataset: "records", automaticPeriod: "auto" },
@@ -176,6 +191,11 @@ function workRow(item: ClientWorkspaceSelectors["clientWorkItems"][number]): Cli
     priority: item.priority,
     cells: {
       Task: item.name,
+      "Workstream / Client": item.workstream || "—",
+      "Dependencies / Notes": item.dependencies || "—",
+      "Linked Task ID": item.linkedTaskId || "—",
+      "Document Folder / Link": item.documentLink || "—",
+      "Progress %": item.progressPercent ?? "—",
       "Tracker / Related Record": item.related,
       "Responsible Person": item.responsiblePerson || "Unassigned",
       "Due Date": item.dueDate || "—",
@@ -329,6 +349,29 @@ export function filterClientReportRows(
 }
 
 export function reportColumns(rows: ClientReportRow[], reportId: string): string[] {
+  if (reportId === "work-tracker") {
+    return [
+      "Action ID",
+      "Workstream / Client",
+      "Decision / Action Item",
+      "Responsible Person(s) (original)",
+      "Responsible Person(s)",
+      "Original Timing / Deadline",
+      "Target Date",
+      "Target Time",
+      "Priority",
+      "Status",
+      "Progress %",
+      "Due / Health",
+      "Date Assigned",
+      "Actual Completion",
+      "Linked Task ID",
+      "Document Folder / Link",
+      "Dependencies / Notes",
+      "Next Action / Blocker",
+      "Review Required?",
+    ];
+  }
   if (reportId.startsWith("expiring-") || reportId === "expired-records" || reportId === "all-monitored-records") {
     return ["Record", "Category", "Issue Date", "Expiry Date", "Days Remaining", "Risk", "Responsible Person", "Status", "Next Action"];
   }
@@ -436,10 +479,12 @@ function exportExcel(
   rows: ClientReportRow[],
   summary: ReturnType<typeof reportSummary>,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const generated = new Date().toLocaleString();
   const table = XLSX.utils.aoa_to_sheet([
-    ["Deadline-Monitor"],
+    [branding?.companyName || "Deadline-Monitor"],
     ["Organisation", organisation],
     ["Report", reportTitle],
     ["Report period", periodLabel],
@@ -448,15 +493,15 @@ function exportExcel(
     columns,
     ...rows.map((row) => columns.map((column) => row.cells[column] ?? "")),
   ]);
-  table["A1"].s = { font: { bold: true, sz: 18, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "020617" } } };
-  for (let rowIndex = 0; rowIndex < 5; rowIndex += 1) {
+  table["A1"].s = { font: { bold: true, sz: 18, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: (branding?.primaryColor || "#020617").slice(1).toUpperCase() } } };
+  for (let rowIndex = 1; rowIndex < 5; rowIndex += 1) {
     const cell = table[XLSX.utils.encode_cell({ r: rowIndex, c: 0 })];
-    if (cell) cell.s = { font: { bold: true, color: { rgb: "0F172A" } } };
+    if (cell) cell.s = { font: { bold: true, color: { rgb: (branding?.accentColor || "#14B8A6").slice(1).toUpperCase() } } };
   }
   const headerRow = 6;
   columns.forEach((_, columnIndex) => {
     const cell = table[XLSX.utils.encode_cell({ r: headerRow, c: columnIndex })];
-    if (cell) cell.s = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "0F766E" } }, alignment: { wrapText: true, vertical: "center" } };
+    if (cell) cell.s = { font: { bold: true, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: (branding?.primaryColor || "#0F766E").slice(1).toUpperCase() } }, alignment: { wrapText: true, vertical: "center" } };
   });
   rows.forEach((row, rowIndex) => {
     const color = statusColor(row);
@@ -467,10 +512,11 @@ function exportExcel(
   table["!cols"] = columns.map((column) => ({ wch: Math.min(34, Math.max(14, column.length + 4)) }));
   table["!freeze"] = { xSplit: 0, ySplit: headerRow + 1 };
   table["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: headerRow, c: 0 }, e: { r: headerRow + rows.length, c: columns.length - 1 } }) };
+  addExcelBrandingFooter(table, headerRow + rows.length + 2, columns.length - 1, preparer);
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, table, "Report");
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
-    ["Deadline-Monitor", "Operational Summary"],
+  const summarySheet = XLSX.utils.aoa_to_sheet([
+    [branding?.companyName || "Deadline-Monitor", "Operational Summary"],
     ["Organisation", organisation],
     ["Report", reportTitle],
     ["Report period", periodLabel],
@@ -481,8 +527,43 @@ function exportExcel(
     ["Completed", summary.completed],
     ["Awaiting confirmation", summary.awaiting],
     ["Disclaimer", reportDisclaimer],
-  ]), "Summary");
+  ]);
+  summarySheet["A1"].s = {
+    font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
+    fill: { fgColor: { rgb: (branding?.primaryColor || "#0F766E").slice(1).toUpperCase() } },
+  };
+  summarySheet["B1"].s = {
+    font: { bold: true, color: { rgb: "FFFFFF" } },
+    fill: { fgColor: { rgb: (branding?.accentColor || "#14B8A6").slice(1).toUpperCase() } },
+  };
+  addExcelBrandingFooter(summarySheet, 12, 1, preparer);
+  XLSX.utils.book_append_sheet(book, summarySheet, "Summary");
   XLSX.writeFile(book, name);
+}
+
+function addExcelBrandingFooter(
+  sheet: XLSX.WorkSheet,
+  rowIndex: number,
+  lastColumn: number,
+  preparer?: WorkspacePreparerBranding | null,
+) {
+  const footerStyle = { font: { color: { rgb: "475569" }, italic: true } };
+  const firstCell = XLSX.utils.encode_cell({ r: rowIndex, c: 0 });
+  const lastCell = XLSX.utils.encode_cell({ r: rowIndex, c: lastColumn });
+  if (preparer?.name.trim()) {
+    sheet[firstCell] = { t: "s", v: `Prepared by ${preparer.name}`, s: footerStyle };
+  }
+  sheet[lastCell] = {
+    t: "s",
+    v: lastColumn === 0 && preparer?.name.trim()
+      ? `Prepared by ${preparer.name} · Deadline Monitor`
+      : "Deadline Monitor",
+    s: footerStyle,
+  };
+  sheet["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: rowIndex, c: lastColumn },
+  });
 }
 
 function statusParagraphColor(status: string) {
@@ -498,10 +579,29 @@ async function exportWord(
   rows: ClientReportRow[],
   summary: ReturnType<typeof reportSummary>,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const generated = new Date().toLocaleString();
+  const primaryColor = (branding?.primaryColor || "#0F766E").slice(1).toUpperCase();
+  const imageWidth = branding?.logo
+    ? Math.min(180, 60 * branding.logo.width / branding.logo.height)
+    : 0;
+  const imageBytes = branding?.logo
+    ? Uint8Array.from(atob(branding.logo.dataUrl.split(",")[1]), (character) => character.charCodeAt(0))
+    : undefined;
+  const workspaceLogo = branding?.logo && imageBytes
+    ? new ImageRun({
+        data: imageBytes,
+        transformation: {
+          width: imageWidth,
+          height: imageWidth * branding.logo.height / branding.logo.width,
+        },
+        type: "png",
+      })
+    : null;
   const tableRows = [
-    new TableRow({ children: columns.map((column) => new TableCell({ shading: { type: ShadingType.SOLID, color: "0F766E" }, children: [new Paragraph({ children: [new TextRun({ text: column, bold: true, color: "FFFFFF" })] })] })) }),
+    new TableRow({ children: columns.map((column) => new TableCell({ shading: { type: ShadingType.SOLID, color: primaryColor }, children: [new Paragraph({ children: [new TextRun({ text: column, bold: true, color: "FFFFFF" })] })] })) }),
     ...rows.map((row) => new TableRow({ children: columns.map((column) => {
       const color = column === "Status" || column === "Delivery / Status" ? statusParagraphColor(row.status) : undefined;
       return new TableCell({
@@ -512,10 +612,11 @@ async function exportWord(
   ];
   const document = new Document({
     sections: [{
-      properties: { page: { size: { orientation: columns.length > 6 ? "landscape" : "portrait" } } },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: "right", children: [new TextRun("Page "), new TextRun({ children: [PageNumber.CURRENT] })] })] }) },
+      properties: { page: { size: { orientation: columns.length > 4 ? "landscape" : "portrait" }, margin: { top: 720, right: 720, bottom: 720, left: 720 } } },
+      footers: { default: createDocxBrandingFooter(await loadDeadlineMonitorLogo(), preparer) },
       children: [
-        new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: "Deadline-Monitor", color: "020617", bold: true })] }),
+        ...(workspaceLogo ? [new Paragraph({ children: [workspaceLogo] })] : []),
+        new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: branding?.companyName || "Deadline-Monitor", color: (branding?.primaryColor || "#020617").slice(1).toUpperCase(), bold: true })] }),
         new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(reportTitle)] }),
         new Paragraph({ children: [new TextRun({ text: "Organisation: ", bold: true }), new TextRun(organisation)] }),
         new Paragraph({ children: [new TextRun({ text: "Reporting period: ", bold: true }), new TextRun(periodLabel)] }),
@@ -523,7 +624,11 @@ async function exportWord(
         new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun("Summary metrics")] }),
         new Paragraph({ children: [new TextRun(`Items: ${summary.total}  |  Overdue / expired: ${summary.overdue}  |  Due within 30 days: ${summary.dueSoon}  |  Completed: ${summary.completed}  |  Awaiting confirmation: ${summary.awaiting}`)] }),
         new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun("Detailed report")] }),
-        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: columns.map(() => Math.floor(15360 / columns.length)),
+          rows: tableRows,
+        }),
         new Paragraph({ spacing: { before: 240 }, children: [new TextRun({ text: reportDisclaimer, italics: true, color: "475569" })] }),
       ],
     }],
@@ -531,7 +636,7 @@ async function exportWord(
   downloadBlob(await Packer.toBlob(document), name);
 }
 
-function exportPdf(
+async function exportPdf(
   organisation: string,
   reportTitle: string,
   periodLabel: string,
@@ -539,82 +644,36 @@ function exportPdf(
   rows: ClientReportRow[],
   summary: ReturnType<typeof reportSummary>,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
-  const margin = 12;
-  const tableWidth = pageWidth - margin * 2;
-  const columnWidth = tableWidth / columns.length;
-  const generated = new Date().toLocaleString();
-  pdf.setFillColor(2, 6, 23);
-  pdf.rect(0, 0, pageWidth, 30, "F");
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFontSize(18);
-  pdf.text("Deadline-Monitor", margin, 13);
-  pdf.setFontSize(11);
-  pdf.text(reportTitle, margin, 22);
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFontSize(9);
-  pdf.text(`Organisation: ${organisation}`, margin, 37);
-  pdf.text(`Period: ${periodLabel}`, margin, 43);
-  pdf.text(`Generated: ${generated}`, margin, 49);
-  pdf.text(`Items ${summary.total}  |  Overdue / expired ${summary.overdue}  |  Due within 30 days ${summary.dueSoon}  |  Completed ${summary.completed}  |  Awaiting ${summary.awaiting}`, margin, 56);
-  let y = 64;
-
-  function drawHeader() {
-    pdf.setFillColor(15, 118, 110);
-    pdf.rect(margin, y, tableWidth, 8, "F");
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(Math.min(8, 70 / columns.length));
-    columns.forEach((column, index) => pdf.text(pdf.splitTextToSize(column, columnWidth - 2)[0] || "", margin + index * columnWidth + 1, y + 5.3));
-    y += 8;
-  }
-
-  drawHeader();
-  rows.forEach((row) => {
-    const color = statusColor(row);
-    const values = columns.map((column) => String(row.cells[column] ?? ""));
-    const wrapped = values.map((value) => pdf.splitTextToSize(value, columnWidth - 2));
-    const lineCount = Math.max(1, ...wrapped.map((lines) => lines.length));
-    const height = Math.max(8, lineCount * 3.6 + 3);
-    if (y + height > pageHeight - 22) {
-      pdf.addPage();
-      y = 14;
-      drawHeader();
-    }
-    columns.forEach((column, index) => {
-      const isStatus = column === "Status" || column === "Delivery / Status";
-      if (isStatus) {
-        pdf.setFillColor(parseInt(color.fill.slice(0, 2), 16), parseInt(color.fill.slice(2, 4), 16), parseInt(color.fill.slice(4, 6), 16));
-        pdf.rect(margin + index * columnWidth, y, columnWidth, height, "F");
-      }
-      pdf.setTextColor(isStatus ? parseInt(color.text.slice(0, 2), 16) : 51, isStatus ? parseInt(color.text.slice(2, 4), 16) : 65, isStatus ? parseInt(color.text.slice(4, 6), 16) : 85);
-      pdf.setFont("helvetica", isStatus ? "bold" : "normal");
-      pdf.setFontSize(Math.min(7.5, 65 / columns.length));
-      pdf.text(wrapped[index].slice(0, Math.floor((height - 2) / 3.6)), margin + index * columnWidth + 1, y + 4);
-    });
-    pdf.setDrawColor(226, 232, 240);
-    pdf.rect(margin, y, tableWidth, height);
-    y += height;
-    pdf.setTextColor(51, 65, 85);
-  });
-  const disclaimerLines = pdf.splitTextToSize(reportDisclaimer, tableWidth);
-  if (y + disclaimerLines.length * 4 + 8 > pageHeight - 12) {
-    pdf.addPage();
-    y = 14;
-  }
-  pdf.setFont("helvetica", "italic");
-  pdf.setFontSize(8);
-  pdf.text(disclaimerLines, margin, y + 5);
-  for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
-    pdf.setPage(page);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(100, 116, 139);
-    pdf.text(`Page ${page} of ${pdf.getNumberOfPages()}`, pageWidth - margin, pageHeight - 6, { align: "right" });
-  }
+  const details = createPdfReportDetails(reportTitle, organisation, periodLabel);
+  const logo = await loadDeadlineMonitorLogo();
+  let y = drawBrandedReportHeader(pdf, details, branding?.logo, branding);
+  y = drawReportSummaryIndicators(pdf, [
+    { label: "Total items", value: summary.total },
+    { label: "Overdue / expired", value: summary.overdue },
+    { label: "Due within 30 days", value: summary.dueSoon },
+    { label: "Completed", value: summary.completed },
+    { label: "Awaiting confirmation", value: summary.awaiting },
+  ], y, branding);
+  y = drawBrandedReportTable(
+    pdf,
+    details,
+    columns,
+    rows.map((row) => ({
+      values: columns.map((column) => String(row.cells[column] ?? "")),
+      statusColor: statusColor(row),
+    })),
+    y,
+    branding?.logo,
+    branding,
+  );
+  drawBrandedReportNotes(pdf, details, [
+    { text: reportDisclaimer, italic: true },
+  ], y + 3, branding?.logo, branding);
+  drawBrandedReportFooters(pdf, logo, branding, preparer);
   downloadBlob(pdf.output("blob"), name);
 }
 
@@ -625,12 +684,24 @@ export async function exportClientReport(input: {
   periodLabel: string;
   columns: string[];
   rows: ClientReportRow[];
+  workspaceId?: string;
+  branding?: WorkspaceReportBranding;
+  includePreparer?: boolean;
 }) {
   if (input.rows.length === 0) return;
   const name = fileName(input.reportTitle, input.format);
   const summary = reportSummary(input.rows);
   if (input.format === "csv") return exportCsv(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, name);
-  if (input.format === "xlsx") return exportExcel(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name);
-  if (input.format === "docx") return exportWord(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name);
-  return exportPdf(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name);
+  const branding = input.branding ?? (input.workspaceId
+    ? await loadWorkspaceReportBranding(input.workspaceId)
+    : undefined);
+  let preparer: WorkspacePreparerBranding | null = null;
+  if (input.includePreparer) {
+    if (!input.workspaceId) throw new Error("Select one Workspace before including preparer branding.");
+    preparer = await loadWorkspacePreparerBranding(input.workspaceId);
+    if (!preparer) throw new Error("Authorised preparer details are not configured.");
+  }
+  if (input.format === "xlsx") return exportExcel(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name, branding, preparer);
+  if (input.format === "docx") return exportWord(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name, branding, preparer);
+  return exportPdf(input.organisation, input.reportTitle, input.periodLabel, input.columns, input.rows, summary, name, branding, preparer);
 }

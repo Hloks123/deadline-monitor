@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClientWorkspaceData } from "@/components/client/useClientWorkspaceData";
+import WorkspaceDocumentBrandingFooter from "@/components/client/WorkspaceDocumentBrandingFooter";
 import {
   filterClientActivities,
   getActivitiesForMonth,
@@ -17,6 +18,8 @@ import {
   type ClientCalendarReportFormat,
   type ClientCalendarReportType,
 } from "@/lib/clientCalendarReports";
+import type { WorkspacePreparerSettings, WorkspaceReportBranding } from "@/lib/pdfReportTemplate";
+import WorkspaceReportPrintHeader from "@/components/client/WorkspaceReportPrintHeader";
 import { clientBusinessToday } from "@/lib/clientWorkspaceSelectors";
 import CalendarAgendaView from "@/components/client/calendar/CalendarAgendaView";
 import CalendarMonthView from "@/components/client/calendar/CalendarMonthView";
@@ -26,12 +29,17 @@ import {
   formatCalendarMonth,
   getCalendarWeekDays,
   getMonthGridDays,
+  activityStatusLabel,
+  activityTypeLabel,
   shiftCalendarDate,
   shiftMonth,
 } from "@/components/client/calendar/calendarUtils";
 
 type Props = {
   data: ClientWorkspaceData;
+  branding: WorkspaceReportBranding;
+  includePreparer?: boolean;
+  preparerSettings?: WorkspacePreparerSettings | null;
   initialType?: ClientCalendarReportType;
 };
 
@@ -43,7 +51,13 @@ function reportTitle(type: ClientCalendarReportType) {
   return "Monthly Activity List";
 }
 
-export default function ClientCalendarReports({ data, initialType = "monthly_calendar" }: Props) {
+export default function ClientCalendarReports({
+  data,
+  branding,
+  includePreparer = false,
+  preparerSettings,
+  initialType = "monthly_calendar",
+}: Props) {
   const today = clientBusinessToday();
   const [type, setType] = useState<ClientCalendarReportType>(initialType);
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -135,6 +149,9 @@ export default function ClientCalendarReports({ data, initialType = "monthly_cal
         organisation,
         activities,
         summary,
+        workspaceId: data.workspaceState.organisationId,
+        branding,
+        includePreparer: includePreparer && Boolean(preparerSettings?.name.trim()),
       });
     } catch (error) {
       console.error("Could not export the client Calendar report.", error);
@@ -197,12 +214,18 @@ export default function ClientCalendarReports({ data, initialType = "monthly_cal
       {exportError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{exportError}</p>}
 
       <div id="client-calendar-report-print-root" className="space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-        <header className="calendar-report-print-heading hidden">
-          <p className="text-lg font-bold">Deadline-Monitor</p>
-          <p>{organisation}</p>
-          <h2 className="text-xl font-bold">{reportTitle(type)} · {reportPeriod}</h2>
-          <p>Generated <span ref={generatedLabelRef} /></p>
-        </header>
+        <WorkspaceReportPrintHeader
+          className="calendar-report-print-heading hidden"
+          branding={branding}
+          title={`${reportTitle(type)} · ${reportPeriod}`}
+          details={organisation}
+          generatedAt={<span ref={generatedLabelRef} />}
+        />
+        <WorkspaceDocumentBrandingFooter
+          className="calendar-report-print-footer hidden"
+          workspaceId={data.workspaceState.organisationId}
+          preparer={includePreparer ? preparerSettings : null}
+        />
 
         <div className="calendar-report-print-hide flex flex-wrap items-center gap-2">
           {type !== "weekly_calendar" && (
@@ -266,6 +289,32 @@ export default function ClientCalendarReports({ data, initialType = "monthly_cal
             {type === "weekly_calendar" && <CalendarWeekView days={weekDays} today={today} activities={weekActivities} />}
             {type === "activity_list" && <CalendarAgendaView month={month} today={today} activities={monthActivities} />}
           </>
+        )}
+
+        {type === "monthly_calendar" && activities.length > 0 && (
+          <section className="calendar-report-print-details hidden">
+            <h3 className="font-bold" style={{ color: branding.primaryColor }}>Complete activity details</h3>
+            <table>
+              <thead style={{ backgroundColor: branding.primaryColor, color: "#FFFFFF" }}>
+                <tr>{["Date", "Time", "Activity", "Activity Type", "Related Record / Tracker", "Responsible Person", "Priority", "Status", "Next Action"].map((heading) => <th key={heading}>{heading}</th>)}</tr>
+              </thead>
+              <tbody>
+                {activities.map((activity) => (
+                  <tr key={activity.id}>
+                    <td>{activity.date}</td>
+                    <td>{activity.time || "All day"}</td>
+                    <td>{activity.title}</td>
+                    <td>{activityTypeLabel(activity.activityType)}</td>
+                    <td>{activity.relatedName || ""}</td>
+                    <td>{activity.responsiblePerson || ""}</td>
+                    <td>{activity.priority ? activity.priority[0].toUpperCase() + activity.priority.slice(1) : ""}</td>
+                    <td>{activityStatusLabel(activity)}</td>
+                    <td>{activity.nextAction || ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
 
         <p className="calendar-report-print-disclaimer hidden text-xs text-slate-600">{clientCalendarReportDisclaimer}</p>

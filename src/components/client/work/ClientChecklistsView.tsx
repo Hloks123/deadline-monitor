@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   FormEvent,
   useEffect,
   useMemo,
@@ -9,6 +10,7 @@ import {
 } from "react";
 
 import {
+  getClientWorkspaceStateResult,
   addResponsiblePerson,
   carryForwardChecklistItem,
   ChecklistItem,
@@ -16,7 +18,6 @@ import {
   ClientWorkspaceState,
   deleteDraftChecklistItem,
   duplicateTrackerForPeriod,
-  getClientWorkspaceState,
   ReminderDelivery,
   saveChecklistItem,
   saveWorkTracker,
@@ -108,6 +109,7 @@ type ItemValues = {
   trackerId: string;
   task: string;
   responsiblePersonId: string;
+  responsiblePersonIds: string[];
   targetDate: string;
   targetTime: string;
   status: ChecklistStatus;
@@ -126,6 +128,7 @@ const emptyItem = (
   trackerId,
   task: "",
   responsiblePersonId,
+  responsiblePersonIds: responsiblePersonId ? [responsiblePersonId] : [],
   targetDate: localDate(),
   targetTime: "17:00",
   status: "Not Started",
@@ -138,10 +141,12 @@ const emptyItem = (
 });
 
 type ClientChecklistsViewProps = {
+  workspaceKey: string;
   createSignal?: number;
 };
 
 export default function ClientChecklistsView({
+  workspaceKey,
   createSignal = 0,
 }: ClientChecklistsViewProps) {
   const [state, setState] =
@@ -168,6 +173,8 @@ export default function ClientChecklistsView({
     showTrackerForm,
     setShowTrackerForm,
   ] = useState(false);
+  const trackerDialogRef = useRef<HTMLDialogElement>(null);
+  const previousCreateSignal = useRef(0);
 
   const [
     showItemForm,
@@ -282,13 +289,12 @@ export default function ClientChecklistsView({
     setDuplicateEnd,
   ] = useState("");
 
-  const handledCreateSignal = useRef(0);
-
   useEffect(() => {
-    const load = () =>
-      setState(
-        getClientWorkspaceState()
-      );
+    const load = () => {
+      const result = getClientWorkspaceStateResult();
+      setState(result.state);
+      setError(result.error || "");
+    };
 
     const timer =
       window.setTimeout(load, 0);
@@ -306,26 +312,15 @@ export default function ClientChecklistsView({
         load
       );
     };
-  }, []);
-useEffect(() => {
-  if (
-    createSignal <= 0 ||
-    createSignal <= handledCreateSignal.current
-  ) {
-    return;
-  }
+  }, [workspaceKey]);
 
-  handledCreateSignal.current = createSignal;
-  const timer = window.setTimeout(() => {
-    setTrackerTab("active");
-    setTrackerEdit(undefined);
+  useEffect(() => {
+    const dialog = trackerDialogRef.current;
+    if (!dialog) return;
+    if (showTrackerForm && !dialog.open) dialog.showModal();
+    if (!showTrackerForm && dialog.open) dialog.close();
+  }, [showTrackerForm]);
 
-    setTrackerValues(emptyTracker());
-
-    setShowTrackerForm(true);
-  }, 0);
-  return () => window.clearTimeout(timer);
-}, [createSignal]);
   const currentTracker =
     state.trackers.find(
       (tracker) =>
@@ -402,69 +397,6 @@ useEffect(() => {
 
   const today = localDate();
 
-  const dueToday =
-    state.items.filter(
-      (item) =>
-        item.targetDate === today &&
-        isOpen(item.status)
-    ).length;
-
-  const overdue =
-    state.items.filter(
-      (item) =>
-        item.targetDate < today &&
-        isOpen(item.status)
-    ).length;
-
-  const blocked =
-    state.items.filter(
-      (item) =>
-        item.status === "Blocked"
-    ).length;
-
-  const activeTrackers =
-    state.trackers.filter(
-      (tracker) =>
-        tracker.status === "Active"
-    ).length;
-
-  const cards = [
-    {
-      label: "Active checklists",
-      value: activeTrackers,
-    },
-    {
-      label: "Tasks due today",
-      value: dueToday,
-    },
-    {
-      label: "Overdue",
-      value: overdue,
-    },
-    {
-      label: "Blocked",
-      value: blocked,
-    },
-    {
-      label:
-        "Incomplete monthly items",
-      value: state.items.filter(
-        (item) =>
-          state.trackers.find(
-            (tracker) =>
-              tracker.id ===
-              item.trackerId
-          )?.periodType ===
-            "Monthly tracker" &&
-          isOpen(item.status)
-      ).length,
-    },
-    {
-      label: "Total checklist items",
-      value: state.items.length,
-    },
-  ];
-
   function showResult(
     result: {
       success: boolean;
@@ -492,21 +424,50 @@ useEffect(() => {
   ) {
     event.preventDefault();
 
-    if (
-      !showResult(
-        saveWorkTracker(
-          trackerValues,
-          trackerEdit?.id
-        ),
-        "Checklist saved and recorded in the prototype audit history."
-      )
-    ) {
+    const result = saveWorkTracker(
+      trackerValues,
+      trackerEdit?.id
+    );
+    if (!result.success) {
+      showResult(result, "");
       return;
     }
 
+    showResult(result, "Checklist saved and recorded in the prototype audit history.");
+    setSelectedTracker(result.tracker.id);
     setShowTrackerForm(false);
     setTrackerEdit(undefined);
   }
+
+  const openTrackerEditor = useCallback((tracker?: WorkTracker) => {
+    setError("");
+    setTrackerEdit(tracker);
+    const defaults = emptyTracker();
+    setTrackerValues({
+      name: tracker?.name ?? defaults.name,
+      description: tracker?.description ?? defaults.description,
+      periodType: tracker?.periodType ?? defaults.periodType,
+      startDate: tracker?.startDate ?? defaults.startDate,
+      endDate: tracker?.endDate ?? defaults.endDate,
+      ownerId: tracker?.ownerId ?? defaults.ownerId,
+      reminderPreference: tracker?.reminderPreference ?? defaults.reminderPreference,
+      status: tracker?.status ?? defaults.status,
+    });
+    setShowTrackerForm(true);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (createSignal !== previousCreateSignal.current) {
+      previousCreateSignal.current = createSignal;
+      void Promise.resolve().then(() => {
+        if (active && createSignal > 0) openTrackerEditor();
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [createSignal, openTrackerEditor]);
 
   function submitItem(
     event: FormEvent<HTMLFormElement>
@@ -553,6 +514,9 @@ useEffect(() => {
       task: item.task,
       responsiblePersonId:
         item.responsiblePersonId,
+      responsiblePersonIds: item.responsiblePersonIds?.length
+        ? item.responsiblePersonIds
+        : item.responsiblePersonId ? [item.responsiblePersonId] : [],
       targetDate: item.targetDate,
       targetTime:
         item.targetTime || "17:00",
@@ -792,16 +756,23 @@ useEffect(() => {
 
   return (
     <div className="space-y-5">
-      <div>
-  <h2 className="text-xl font-bold text-slate-950">
-    Organisation checklists
-  </h2>
-
-  <p className="mt-1 text-sm text-slate-600">
-    Group related tasks into reusable daily,
-    weekly, monthly or custom checklists.
-  </p>
-</div>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-slate-950">
+            Organisation checklists
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Group related tasks into reusable daily, weekly, monthly or custom checklists.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openTrackerEditor()}
+          className="min-h-10 shrink-0 cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+        >
+          + New Checklist
+        </button>
+      </header>
 
       {error && (
         <p
@@ -921,24 +892,74 @@ useEffect(() => {
 
       {trackerTab === "active" && (
         <>
-          <section
-            aria-label="Checklist summary"
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-          >
-            {cards.map((card) => (
-              <div
-                key={card.label}
-                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-              >
-                <p className="text-sm font-semibold text-slate-500">
-                  {card.label}
-                </p>
-
-                <p className="mt-1 text-2xl font-bold text-slate-950">
-                  {card.value}
-                </p>
-              </div>
-            ))}
+          <section aria-label="Checklists" className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <tr>
+                  <th scope="col" className="border-b border-r border-slate-200 px-3 py-2.5">Checklist</th>
+                  <th scope="col" className="border-b border-r border-slate-200 px-3 py-2.5">Frequency</th>
+                  <th scope="col" className="border-b border-r border-slate-200 px-3 py-2.5">Owner</th>
+                  <th scope="col" className="border-b border-r border-slate-200 px-3 py-2.5">Next Due</th>
+                  <th scope="col" className="border-b border-r border-slate-200 px-3 py-2.5">Status</th>
+                  <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.trackers.map((tracker) => {
+                  const nextDue = state.items
+                    .filter((item) => item.trackerId === tracker.id && isOpen(item.status) && item.targetDate)
+                    .map((item) => item.targetDate)
+                    .sort()[0];
+                  const owner = state.people.find((person) => person.id === tracker.ownerId)?.name || "Unassigned";
+                  return (
+                    <tr
+                      key={tracker.id}
+                      className={`border-b border-slate-200 last:border-b-0 hover:bg-slate-50 ${selectedTracker === tracker.id ? "bg-teal-50" : ""}`}
+                    >
+                      <td className="border-r border-slate-100 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTracker(tracker.id);
+                            setWeek(startOfWeek(new Date(`${tracker.startDate}T00:00:00`)));
+                          }}
+                          className="cursor-pointer rounded text-left font-semibold text-teal-800 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                        >
+                          {tracker.name}
+                        </button>
+                      </td>
+                      <td className="border-r border-slate-100 px-3 py-2.5">{tracker.periodType}</td>
+                      <td className="border-r border-slate-100 px-3 py-2.5">{owner}</td>
+                      <td className="border-r border-slate-100 px-3 py-2.5">{nextDue || "—"}</td>
+                      <td className="border-r border-slate-100 px-3 py-2.5">{tracker.status}</td>
+                      <td className="px-3 py-2.5">
+                        <details className="relative">
+                          <summary
+                            aria-label={`Actions for ${tracker.name}`}
+                            title="More actions"
+                            className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                          >
+                            ⋯
+                          </summary>
+                          <div className="absolute right-0 z-10 mt-1 min-w-36 rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+                            <button
+                              type="button"
+                              onClick={() => openTrackerEditor(tracker)}
+                              className="w-full cursor-pointer rounded px-3 py-2 text-left text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+                            >
+                              Edit checklist
+                            </button>
+                          </div>
+                        </details>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {state.trackers.length === 0 && (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">No checklists yet. Choose “+ New Checklist” to create one.</td></tr>
+                )}
+              </tbody>
+            </table>
           </section>
 
           {showPersonForm && (
@@ -1032,18 +1053,37 @@ useEffect(() => {
             </form>
           )}
 
+          <dialog
+            ref={trackerDialogRef}
+            className="dm-explorer-dialog"
+            aria-labelledby="checklist-dialog-title"
+            onCancel={(event) => {
+              event.preventDefault();
+              setShowTrackerForm(false);
+            }}
+          >
           {showTrackerForm && (
+            <>
+            <header className="dm-dialog-header">
+              <h2 id="checklist-dialog-title">
+                {trackerEdit ? "Edit Checklist" : "New Checklist"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close checklist dialog"
+                title="Close"
+                onClick={() => setShowTrackerForm(false)}
+              >
+                ×
+              </button>
+            </header>
             <form
               onSubmit={
                 submitTracker
               }
-              className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3"
+              className="dm-dialog-body grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
-              <h3 className="text-lg font-bold sm:col-span-2 lg:col-span-3">
-                {trackerEdit
-                  ? "Edit checklist"
-                  : "Create checklist"}
-              </h3>
+              {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 sm:col-span-2 lg:col-span-3">{error}</p>}
 
               <label className="text-sm font-semibold">
                 Checklist name
@@ -1257,25 +1297,18 @@ useEffect(() => {
                 />
               </label>
 
-              <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
-                <button className="min-h-[42px] cursor-pointer rounded-lg bg-teal-600 px-4 font-semibold text-white">
-                  Save checklist
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowTrackerForm(
-                      false
-                    )
-                  }
-                  className="min-h-[42px] cursor-pointer rounded-lg border px-4"
-                >
+              <div className="dm-dialog-actions sm:col-span-2 lg:col-span-3">
+                <button type="button" onClick={() => setShowTrackerForm(false)}>
                   Cancel
+                </button>
+                <button type="submit">
+                  Save checklist
                 </button>
               </div>
             </form>
+            </>
           )}
+          </dialog>
 
           {showItemForm && (
             <form
@@ -1349,52 +1382,26 @@ useEffect(() => {
                 />
               </label>
 
-              <div>
-                <label className="text-sm font-semibold">
-                  Responsible person
-                  <select
-                    value={
-                      itemValues.responsiblePersonId
-                    }
-                    onChange={(
-                      event
-                    ) =>
-                      setItemValues({
-                        ...itemValues,
-                        responsiblePersonId:
-                          event.target
-                            .value,
-                      })
-                    }
-                    className={
-                      fieldClass
-                    }
-                  >
-                    <option value="">
-                      Unassigned
-                    </option>
-
-                    {state.people
-                      .filter(
-                        (person) =>
-                          person.active
-                      )
-                      .map((person) => (
-                        <option
-                          key={
-                            person.id
-                          }
-                          value={
-                            person.id
-                          }
-                        >
-                          {
-                            person.name
-                          }
-                        </option>
-                      ))}
-                  </select>
-                </label>
+              <fieldset>
+                <legend className="text-sm font-semibold">Responsible persons</legend>
+                <div className="mt-2 grid gap-2">
+                  {state.people.filter((person) => person.active).map((person) => (
+                    <label key={person.id} className="flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={itemValues.responsiblePersonIds.includes(person.id)}
+                        onChange={(event) => setItemValues((current) => ({
+                          ...current,
+                          responsiblePersonId: event.target.checked ? person.id : (current.responsiblePersonIds.find((id) => id !== person.id) || ""),
+                          responsiblePersonIds: event.target.checked
+                            ? [...current.responsiblePersonIds.filter((id) => id !== person.id), person.id]
+                            : current.responsiblePersonIds.filter((id) => id !== person.id),
+                        }))}
+                      />
+                      {person.name}
+                    </label>
+                  ))}
+                </div>
 
                 <button
                   type="button"
@@ -1409,7 +1416,7 @@ useEffect(() => {
                     ? "Close person form"
                     : "+ Add responsible person"}
                 </button>
-              </div>
+              </fieldset>
 
               <label className="text-sm font-semibold">
                 Target date

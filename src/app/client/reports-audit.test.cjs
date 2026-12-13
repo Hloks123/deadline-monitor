@@ -10,7 +10,10 @@ const ts = require("typescript");
 
 const originalResolve = Module._resolveFilename;
 Module._resolveFilename = function (request, parent, isMain, options) {
-  if (request.startsWith("@/")) request = `${path.resolve(__dirname, "..", "..", request.slice(2))}.ts`;
+  if (request.startsWith("@/")) {
+    const modulePath = path.resolve(__dirname, "..", "..", request.slice(2));
+    request = [".ts", ".tsx"].map((extension) => `${modulePath}${extension}`).find((candidate) => fs.existsSync(candidate)) ?? `${modulePath}.ts`;
+  }
   return originalResolve.call(this, request, parent, isMain, options);
 };
 for (const extension of [".ts", ".tsx"]) {
@@ -47,13 +50,53 @@ function render(Component, values) {
 
 test("reports render the available count, category filter, favourites and matching rows", () => {
   const all = render(ReportsPage, []);
-  assert.match(all, /Reports \(23 Available\)/);
+  assert.match(all, /Reports \(24 Available\)/);
   assert.match(all, /Favourites/);
   assert.match(all, /Today&#x27;s Task Schedule/);
   const searched = render(ReportsPage, [0, "expired", "Records & Expiry", false, false, [], "default", ""]);
-  assert.match(searched, /Showing 1 of 23 reports/);
+  assert.match(searched, /Showing 1 of 24 reports/);
   assert.match(searched, /Expired Records/);
   assert.doesNotMatch(searched, /Monthly Calendar/);
+});
+
+test("the supplied Work Tracker template and additive migration remain Development references", () => {
+  const template = path.resolve(__dirname, "../../../docs/Deadline_Monitor_Enhanced_Work_Tracker_Template.xlsx");
+  const migration = path.resolve(__dirname, "../../../supabase/migrations/20261209170000_work_tracker.sql");
+  assert.equal(fs.existsSync(template), true);
+  assert.match(fs.readFileSync(migration, "utf8"), /organisation_work_tracker_assignments/);
+  assert.match(fs.readFileSync(migration, "utf8"), /UNIQUE \(organisation_id, action_id, assigned_user_id\)/);
+});
+
+test("My Work navigation exposes Work Tracker once and omits the My Checklists menu", () => {
+  const workPage = fs.readFileSync(path.resolve(__dirname, "../client/work/page.tsx"), "utf8");
+  const workTrackerPage = fs.readFileSync(path.resolve(__dirname, "../client/work-tracker/page.tsx"), "utf8");
+  assert.equal((workPage.match(/▸ Work Tracker/g) || []).length, 1);
+  assert.doesNotMatch(workPage, /label: "My Checklists"/);
+  assert.doesNotMatch(workPage, /setActiveTab\("checklists"\)/);
+  assert.match(workPage, /workspaceHref\("\/client\/work-tracker"\)/);
+  assert.match(workTrackerPage, /← Back to My Work/);
+  assert.match(workTrackerPage, /workspaceHref\("\/client\/work"\)/);
+});
+
+test("Create Task uses the My Documents explorer dialog and supports multiple assignees", () => {
+  const source = fs.readFileSync(path.resolve(__dirname, "../../components/client/work/ClientAssignedTasks.tsx"), "utf8");
+  assert.match(source, /aria-label="Create task"/);
+  assert.match(source, /dm-explorer-dialog/);
+  assert.match(source, /choose at least one active employee|Choose one or more active employees/i);
+  assert.match(source, /Task title/);
+  assert.match(source, /Due date/);
+  assert.match(source, /Priority/);
+});
+
+test("Work Tracker exposes multi-person assignment and template-derived action fields", () => {
+  const source = fs.readFileSync(path.resolve(__dirname, "../client/work-tracker/page.tsx"), "utf8");
+  assert.match(source, /Deadline Monitor Enhanced Work Tracker/);
+  assert.match(source, /Responsible persons/);
+  assert.match(source, /responsiblePersonIds/);
+  assert.match(source, /Average progress/);
+  assert.match(source, /Linked task ID/);
+  assert.match(source, /Document folder \/ link/);
+  assert.match(source, /Dependencies \/ notes/);
 });
 
 test("audit register displays server event counts, filters, details and explicit failures", () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   adminServiceUnavailable,
@@ -11,6 +12,10 @@ import { getWorkspaceAccess } from "@/lib/auth/workspace";
 import { getClientWorkspaceMemberships } from "@/lib/clientWorkspaceAuthorization";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import {
+  MAX_TASK_VOICE_NOTE_BYTES,
+  validateTaskVoiceFile,
+} from "@/lib/taskAttachmentValidation";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +24,21 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const taskSelect =
+const baseTaskSelect: string =
   "id, organisation_id, created_by, assigned_to, title, description, due_date, priority, status, response_note, responded_at, created_at, updated_at";
+const taskCapabilitiesSelect: string =
+  `${baseTaskSelect}, requires_completion_evidence, voice_note_path, voice_note_name, voice_note_content_type, voice_note_size`;
+const taskAttachmentBucket = "workspace-task-attachments";
+const maxVoiceRequestBytes = MAX_TASK_VOICE_NOTE_BYTES + 1024 * 1024;
+const taskCapabilitiesEnabled =
+  process.env.NEXT_PUBLIC_PHASE5_TASK_CAPABILITIES_ENABLED === "true";
+const taskLifecycleEnabled =
+  process.env.NEXT_PUBLIC_PHASE5_TASK_LIFECYCLE_ENABLED === "true";
+const taskWorkspaceEnabled =
+  process.env.NEXT_PUBLIC_PHASE5_TASK_WORKSPACE_ENABLED === "true";
+const taskSelect: string = taskCapabilitiesEnabled
+  ? taskCapabilitiesSelect
+  : baseTaskSelect;
 
 function isCalendarDate(value: string) {
   if (!datePattern.test(value)) {
@@ -213,7 +231,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(
     {
-      tasks: data ?? [],
+      tasks: (data ?? []).map(toClientTask),
       userId: context.access.userId,
       workspaceId:
         context.membership.organisationId,
@@ -234,7 +252,82 @@ export async function POST(request: Request) {
     return originError;
   }
 
-  const body = await readJson(request);
+  let body: unknown;
+  let voiceFile: File | null = null;
+  const isMultipart = request.headers
+    .get("content-type")
+    ?.toLowerCase()
+    .startsWith("multipart/form-data") ?? false;
+
+  if (isMultipart) {
+    if (!taskCapabilitiesEnabled) {
+      return NextResponse.json(
+        { error: "Task voice-note features are not enabled for this environment." },
+        { status: 503 },
+      );
+    }
+    const preliminaryContext = await getClientMembership(request);
+    if ("response" in preliminaryContext) return preliminaryContext.response;
+    if (preliminaryContext.membership.role !== "client_administrator") {
+      return NextResponse.json(
+        { error: "Only Workspace Managers can assign tasks." },
+        { status: 403 },
+      );
+    }
+    const contentLength = request.headers.get("content-length");
+    if (
+      contentLength !== null &&
+      (!/^\d+$/.test(contentLength) ||
+        Number(contentLength) > maxVoiceRequestBytes)
+    ) {
+      return NextResponse.json(
+        { error: "Voice recording is unavailable or exceeds the size limit." },
+        { status: 413 },
+      );
+    }
+
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return invalidRequest("Invalid task assignment request.");
+    }
+
+    const assigneeFields = form.getAll("assignedTo");
+    const assigneesField = assigneeFields[0];
+    let assignedTo: unknown;
+    try {
+      assignedTo = assigneeFields.length === 1 &&
+        typeof assigneesField === "string"
+        ? JSON.parse(assigneesField)
+        : null;
+    } catch {
+      return invalidRequest("Choose valid task assignees.");
+    }
+    const evidenceField = form.get("requiresCompletionEvidence");
+    const voiceFields = form.getAll("voiceNote");
+    const voiceField = voiceFields[0];
+    if (
+      typeof evidenceField !== "string" ||
+      !["true", "false"].includes(evidenceField) ||
+      voiceFields.length > 1 ||
+      (voiceField !== null && !(voiceField instanceof File))
+    ) {
+      return invalidRequest("Enter valid task assignment details.");
+    }
+    voiceFile = voiceField instanceof File ? voiceField : null;
+    body = {
+      assignedTo,
+      title: form.get("title"),
+      description: form.get("description"),
+      dueDate: form.get("dueDate"),
+      priority: form.get("priority"),
+      requiresCompletionEvidence: evidenceField === "true",
+      workspace: form.get("workspace"),
+    };
+  } else {
+    body = await readJson(request);
+  }
 
   if (!isRecord(body)) {
     return invalidRequest(
@@ -273,10 +366,23 @@ export async function POST(request: Request) {
     (body.priority !== undefined &&
       body.priority !== "low" &&
       body.priority !== "medium" &&
-      body.priority !== "high")
+      body.priority !== "high" &&
+      (body.priority !== "none" || !taskLifecycleEnabled)) ||
+    (body.requiresCompletionEvidence !== undefined &&
+      typeof body.requiresCompletionEvidence !== "boolean")
   ) {
     return invalidRequest(
       "Enter a valid task title, assignee, due date, and priority.",
+    );
+  }
+
+  if (
+    !taskCapabilitiesEnabled &&
+    (voiceFile !== null || body.requiresCompletionEvidence === true)
+  ) {
+    return NextResponse.json(
+      { error: "Task evidence and voice-note features are not enabled for this environment." },
+      { status: 503 },
     );
   }
 
@@ -300,6 +406,24 @@ export async function POST(request: Request) {
   const assignedTo = [
     ...new Set(validatedAssignees),
   ];
+  let voiceNote:
+    | { bytes: Uint8Array; contentType: string; fileName: string }
+    | undefined;
+  if (voiceFile) {
+    if (voiceFile.size === 0 || voiceFile.size > MAX_TASK_VOICE_NOTE_BYTES) {
+      return invalidRequest("Voice recording must be 15 MB or smaller.");
+    }
+    const bytes = new Uint8Array(await voiceFile.arrayBuffer());
+    const validated = validateTaskVoiceFile(
+      voiceFile.name,
+      voiceFile.type,
+      bytes,
+    );
+    if (!validated) {
+      return invalidRequest("Use a supported audio recording format.");
+    }
+    voiceNote = { bytes, ...validated };
+  }
 
   const {
     data: memberships,
@@ -358,6 +482,19 @@ export async function POST(request: Request) {
     );
   }
 
+  let voiceNotePath: string | null = null;
+  if (voiceNote) {
+    voiceNotePath =
+      `${context.membership.organisationId}/voice/${randomUUID()}`;
+    const { error: uploadError } = await admin.storage
+      .from(taskAttachmentBucket)
+      .upload(voiceNotePath, voiceNote.bytes, {
+        contentType: voiceNote.contentType,
+        upsert: false,
+      });
+    if (uploadError) return safeBackendFailure();
+  }
+
   const { data: tasks, error } = await admin
     .from("organisation_tasks")
     .insert(
@@ -376,6 +513,16 @@ export async function POST(request: Request) {
           typeof body.priority === "string"
             ? body.priority
             : "medium",
+        ...(taskCapabilitiesEnabled
+          ? {
+              requires_completion_evidence:
+                body.requiresCompletionEvidence === true,
+              voice_note_path: voiceNotePath,
+              voice_note_name: voiceNote?.fileName ?? null,
+              voice_note_content_type: voiceNote?.contentType ?? null,
+              voice_note_size: voiceNote?.bytes.length ?? null,
+            }
+          : {}),
       })),
     )
     .select(taskSelect);
@@ -385,12 +532,54 @@ export async function POST(request: Request) {
     !tasks ||
     tasks.length !== assignedTo.length
   ) {
+    if (voiceNotePath) {
+      const { error: cleanupError } = await admin.storage
+        .from(taskAttachmentBucket)
+        .remove([voiceNotePath]);
+      if (cleanupError) {
+        console.error("Could not remove an unreferenced task voice recording.", {
+          code: cleanupError.name,
+        });
+      }
+    }
     return safeBackendFailure();
+  }
+
+  if (taskWorkspaceEnabled) {
+    const { error: activityError } = await admin.from("organisation_task_workspace_activity")
+      .insert(tasks.flatMap((task) => {
+        const row = task as unknown as Record<string, unknown>;
+        const base = {
+          organisation_id: context.membership.organisationId,
+          task_id: row.id,
+          actor_id: context.access.userId,
+        };
+        return [
+          { ...base, event_type: "created", summary: "Task created." },
+          {
+            ...base,
+            event_type: "assigned",
+            summary: "Task assigned.",
+            details: { assignedTo: row.assigned_to },
+          },
+          ...(voiceNote ? [{
+            ...base,
+            event_type: "voice_note_added",
+            summary: "A voice instruction was attached to the task.",
+          }] : []),
+        ];
+      }));
+    if (activityError) {
+      return NextResponse.json(
+        { error: "Tasks were created, but their activity history could not be recorded." },
+        { status: 500 },
+      );
+    }
   }
 
   return NextResponse.json(
     {
-      tasks,
+      tasks: tasks.map(toClientTask),
       workspaceId:
         context.membership.organisationId,
     },
@@ -419,10 +608,19 @@ export async function PATCH(request: Request) {
     ) ||
     (body.action !== "accept" &&
       body.action !== "reject" &&
-      body.action !== "reassign")
+      body.action !== "reassign" &&
+      body.action !== "edit" &&
+      body.action !== "update_status")
   ) {
     return invalidRequest(
       "Choose a valid task action.",
+    );
+  }
+
+  if (body.action === "update_status" && !taskLifecycleEnabled) {
+    return NextResponse.json(
+      { error: "Advanced task status changes are not enabled until the Development schema is verified." },
+      { status: 503 },
     );
   }
 
@@ -445,7 +643,7 @@ export async function PATCH(request: Request) {
   } = await admin
     .from("organisation_tasks")
     .select(
-      "id, created_by, assigned_to, status, updated_at",
+      "id, created_by, assigned_to, status, updated_at, title, description, due_date, priority, requires_completion_evidence",
     )
     .eq("id", body.taskId)
     .eq(
@@ -479,9 +677,70 @@ export async function PATCH(request: Request) {
   }
 
   let update:
-    Record<string, string | null>;
+    Record<string, string | boolean | null>;
 
-  if (body.action === "reassign") {
+  if (body.action === "edit") {
+    if (
+      context.membership.role !== "client_administrator" ||
+      task.created_by !== context.access.userId
+    ) {
+      return NextResponse.json(
+        { error: "Only the Workspace Manager who created this task can edit its details." },
+        { status: 403 },
+      );
+    }
+
+    if (
+      typeof body.title !== "string" ||
+      body.title.trim().length < 1 ||
+      body.title.trim().length > 200 ||
+      typeof body.description !== "string" ||
+      body.description.length > 2000 ||
+      typeof body.dueDate !== "string" ||
+      !isCalendarDate(body.dueDate) ||
+      (body.priority !== "low" &&
+        body.priority !== "medium" &&
+        body.priority !== "high" &&
+        (body.priority !== "none" || !taskLifecycleEnabled))
+    ) {
+      return invalidRequest("Enter a valid task title, description, due date, and priority.");
+    }
+
+    update = {
+      title: body.title.trim(),
+      description: body.description.trim(),
+      due_date: body.dueDate,
+      priority: body.priority,
+    };
+  } else if (body.action === "update_status") {
+    const allowedMemberStatuses = [
+      "not_started",
+      "in_progress",
+      "waiting",
+      "under_review",
+      "completed",
+    ];
+    const isCreatorManager =
+      context.membership.role === "client_administrator" &&
+      task.created_by === context.access.userId;
+    const isAssignee = task.assigned_to === context.access.userId;
+    if (
+      (!isAssignee && !isCreatorManager) ||
+      typeof body.status !== "string" ||
+      ![...allowedMemberStatuses, ...(isCreatorManager ? ["cancelled"] : [])].includes(body.status) ||
+      task.status === "pending_acceptance" ||
+      task.status === "rejected" ||
+      task.status === "cancelled" ||
+      (body.status === "completed" &&
+        (!isAssignee || task.requires_completion_evidence === true))
+    ) {
+      return NextResponse.json(
+        { error: "You cannot set this task status. Submit required evidence before completing it." },
+        { status: 403 },
+      );
+    }
+    update = { status: body.status };
+  } else if (body.action === "reassign") {
     if (
       context.membership.role !== "client_administrator" ||
       task.created_by !==
@@ -637,9 +896,76 @@ export async function PATCH(request: Request) {
     );
   }
 
+  if (taskWorkspaceEnabled) {
+    const newStatus = body.action === "accept"
+      ? "accepted"
+      : body.action === "reject"
+        ? "rejected"
+        : body.action === "reassign"
+          ? "pending_acceptance"
+          : body.action === "update_status" && typeof body.status === "string"
+            ? body.status
+            : task.status;
+    const eventType = body.action === "edit"
+      ? "edited"
+      : body.action === "reassign"
+        ? "reassigned"
+        : body.action === "reject" || body.action === "accept"
+          ? "status_changed"
+          : body.action === "update_status" && body.status === "completed"
+            ? "completed"
+            : "status_changed";
+    const summary = body.action === "edit"
+      ? "Task details updated."
+      : body.action === "reassign"
+        ? "Task reassigned."
+        : body.action === "accept"
+          ? "Task accepted."
+          : body.action === "reject"
+            ? "Task rejected."
+            : `Task status changed to ${String(newStatus)}.`;
+    const { error: activityError } = await admin.from("organisation_task_workspace_activity")
+      .insert({
+        organisation_id: context.membership.organisationId,
+        task_id: task.id,
+        actor_id: context.access.userId,
+        event_type: eventType,
+        summary,
+        details: { action: body.action, status: newStatus },
+      });
+    if (activityError) {
+      return NextResponse.json(
+        { error: "The task was updated, but its activity history could not be recorded." },
+        { status: 500 },
+      );
+    }
+  }
+
   return NextResponse.json({
-    task: updatedTask,
+    task: toClientTask(updatedTask),
     workspaceId:
       context.membership.organisationId,
   });
+}
+
+function toClientTask(task: unknown) {
+  if (
+    typeof task !== "object" ||
+    task === null ||
+    Array.isArray(task)
+  ) {
+    throw new Error("The task query returned an invalid row.");
+  }
+  const publicTask = Object.fromEntries(Object.entries(task));
+  const voiceNotePath = publicTask.voice_note_path;
+  delete publicTask.voice_note_path;
+  delete publicTask.voice_note_name;
+  delete publicTask.voice_note_content_type;
+  delete publicTask.voice_note_size;
+  return {
+    ...publicTask,
+    requires_completion_evidence:
+      publicTask.requires_completion_evidence === true,
+    has_voice_note: typeof voiceNotePath === "string",
+  };
 }

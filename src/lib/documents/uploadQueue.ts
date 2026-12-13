@@ -2,6 +2,7 @@ export type PersistedUpload = {
   id: string;
   batchId: string;
   workspaceId: string;
+  queueNamespace?: string;
   file: File;
   relativePath: string;
   checksum: string;
@@ -37,13 +38,13 @@ function openQueue(): Promise<IDBDatabase> {
   });
 }
 
-export async function listPersistedUploads(workspaceId: string): Promise<PersistedUpload[]> {
+export async function listPersistedUploads(workspaceId: string, queueNamespace = ""): Promise<PersistedUpload[]> {
   const database = await openQueue();
   try {
     return await new Promise((resolve, reject) => {
       const request = database.transaction(storeName).objectStore(storeName).getAll();
       request.onsuccess = () => resolve((request.result as PersistedUpload[]).filter((entry) =>
-        "file" in entry && entry.workspaceId === workspaceId));
+        "file" in entry && entry.workspaceId === workspaceId && (entry.queueNamespace ?? "") === queueNamespace));
       request.onerror = () => reject(new Error("Saved upload queue could not be read."));
     });
   } finally { database.close(); }

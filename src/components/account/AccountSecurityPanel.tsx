@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { normalizeAccountEmail } from "@/lib/accountSecurity";
 import { getWorkspaceRoleLabel } from "@/lib/workspaceRoles";
 
 type AccountProfile = {
@@ -20,7 +21,11 @@ const roleLabels: Record<string, string> = {
   assistant_consultant: "Assistant Consultant",
 };
 
-export default function AccountSecurityPanel() {
+export default function AccountSecurityPanel({
+  section = "all",
+}: {
+  section?: "all" | "profile" | "security";
+}) {
   const [profile, setProfile] = useState<AccountProfile>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -28,9 +33,14 @@ export default function AccountSecurityPanel() {
   const [notice, setNotice] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordNotice, setPasswordNotice] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [emailNotice, setEmailNotice] = useState("");
 
   useEffect(() => {
     let active = true;
+    const emailSyncFailed =
+      new URLSearchParams(window.location.search).get("error") ===
+      "profile-email-sync-failed";
     void fetch("/api/account", { cache: "no-store" })
       .then(async (response) => {
         const result = (await response.json()) as {
@@ -40,7 +50,12 @@ export default function AccountSecurityPanel() {
         if (!response.ok || !result.profile) {
           throw new Error(result.error || "Your account could not be loaded.");
         }
-        if (active) setProfile(result.profile);
+        if (active) {
+          setProfile(result.profile);
+          if (emailSyncFailed) {
+            setError("Your email was verified, but your profile email could not be synchronized. Contact support before relying on the updated address.");
+          }
+        }
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -143,6 +158,72 @@ export default function AccountSecurityPanel() {
     }
   }
 
+  async function changeEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const nextEmail = normalizeAccountEmail(String(values.get("newEmail") ?? ""));
+    const currentPassword = String(values.get("currentPassword") ?? "");
+    if (!nextEmail) {
+      setEmailError("Enter a valid email address.");
+      setEmailNotice("");
+      return;
+    }
+    if (!profile?.email || nextEmail === profile.email.trim().toLowerCase()) {
+      setEmailError("Enter an email address different from your current address.");
+      setEmailNotice("");
+      return;
+    }
+    if (!currentPassword) {
+      setEmailError("Enter your current password to verify your identity.");
+      setEmailNotice("");
+      return;
+    }
+
+    setBusy(true);
+    setEmailError("");
+    setEmailNotice("");
+    try {
+      const supabase = createClient();
+      const { data: beforeReauth, error: currentUserError } = await supabase.auth.getUser();
+      if (currentUserError || !beforeReauth.user?.id || !beforeReauth.user.email) {
+        setEmailError("Your signed-in account could not be verified. Sign in again.");
+        return;
+      }
+      const { data: reauthenticated, error: reauthenticationError } =
+        await supabase.auth.signInWithPassword({
+          email: beforeReauth.user.email,
+          password: currentPassword,
+        });
+      if (reauthenticationError || reauthenticated.user?.id !== beforeReauth.user.id) {
+        if (reauthenticated.user && reauthenticated.user.id !== beforeReauth.user.id) {
+          await supabase.auth.signOut({ scope: "local" });
+        }
+        setEmailError("Your current password could not be verified for this account.");
+        return;
+      }
+
+      const redirectTo = new URL("/auth/callback?next=%2Fglobal-accounts", window.location.origin).toString();
+      const { error: updateError } = await supabase.auth.updateUser(
+        { email: nextEmail },
+        { emailRedirectTo: redirectTo },
+      );
+      if (updateError) {
+        setEmailError(/already|exists|registered/i.test(updateError.message)
+          ? "This email address cannot be used. Choose another address."
+          : "The verification request could not be sent. Check your connection or contact support.");
+        return;
+      }
+      form.reset();
+      setEmailNotice("Verification was requested. Your sign-in email changes only after the required verification is completed. Check your new email and any confirmation messages sent to your current address.");
+    } catch {
+      setEmailError("The verification request could not be sent. Check your connection or contact support.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-5 p-5 sm:p-6">
       {loading ? (
@@ -151,7 +232,7 @@ export default function AccountSecurityPanel() {
         <>
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">{error}</p>}
           {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</p>}
-          <form onSubmit={saveProfile} className="grid gap-4 rounded-xl border border-slate-200 p-5 sm:grid-cols-2">
+          {section !== "security" && <form onSubmit={saveProfile} className="grid gap-4 rounded-xl border border-slate-200 p-5 sm:grid-cols-2">
             <h3 className="text-lg font-bold sm:col-span-2">Account profile</h3>
             <label className="text-sm font-semibold text-slate-700">
               Display name
@@ -181,6 +262,28 @@ export default function AccountSecurityPanel() {
             <button type="submit" disabled={busy} className={`min-h-11 self-end rounded-xl bg-teal-600 px-5 font-semibold text-white ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
               {busy ? "Saving…" : "Save profile"}
             </button>
+          </form>}
+
+          {section !== "profile" && <>
+          <form onSubmit={changeEmail} className="grid gap-4 rounded-xl border border-slate-200 p-5 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <h3 className="text-lg font-bold">Change email address</h3>
+              <p className="mt-1 text-sm text-slate-600">Your account identity and Workspace access remain unchanged. The new address is not used until Supabase verification succeeds.</p>
+            </div>
+            {emailError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 sm:col-span-2">{emailError}</p>}
+            {emailNotice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 sm:col-span-2">{emailNotice}</p>}
+            <label className="text-sm font-semibold text-slate-700">
+              New email address
+              <input name="newEmail" type="email" autoComplete="email" maxLength={320} required className={fieldClass} />
+            </label>
+            <label className="text-sm font-semibold text-slate-700">
+              Current password
+              <input name="currentPassword" type="password" autoComplete="current-password" required className={fieldClass} />
+            </label>
+            <button type="submit" disabled={busy} className={`min-h-11 rounded-xl border border-teal-700 px-5 font-semibold text-teal-800 ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}>
+              {busy ? "Requesting verification…" : "Change email address"}
+            </button>
+            <p className="text-xs text-slate-600 sm:col-span-2">If you cannot access your current email or cannot reauthenticate, do not use this form as a recovery bypass. Contact the approved account-recovery channel for independent identity verification.</p>
           </form>
 
           <form onSubmit={changePassword} className="grid gap-4 rounded-xl border border-slate-200 p-5 sm:grid-cols-2">
@@ -206,6 +309,7 @@ export default function AccountSecurityPanel() {
               {busy ? "Updating…" : "Change password"}
             </button>
           </form>
+          </>}
         </>
       )}
     </div>

@@ -44,6 +44,7 @@ const {
   formatWorkspaceUsage,
   validateWorkspaceLimitReduction,
   canWorkspaceAcceptFirstManager,
+  getWorkspaceUsage,
 } = require("../workspaceCapacity.ts");
 
 test("Workspace active-user limits support finite, Unlimited, and invalid values", () => {
@@ -87,6 +88,70 @@ test("Workspace usage counts active operational users and detects capacity state
     remaining: 0,
     overLimit: true,
   });
+});
+
+test("Workspace usage falls back to active memberships only when the RPC is missing", async () => {
+  const query = (result) => ({
+    select() { return this; },
+    eq() { return this; },
+    in() { return this; },
+    maybeSingle() { return Promise.resolve(result); },
+    then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
+  });
+  const supabase = {
+    rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
+    from(table) {
+      if (table === "organisations") {
+        return query({ data: { active_user_limit: 3 }, error: null });
+      }
+      if (table === "organisation_memberships") {
+        return query({
+          data: [
+            { user_id: "manager", role: "client_administrator", active: true },
+            { user_id: "manager", role: "client_user", active: true },
+            { user_id: "member", role: "client_user", active: true },
+            { user_id: "inactive", role: "client_user", active: true },
+          ],
+          error: null,
+        });
+      }
+      if (table === "profiles") {
+        return query({
+          data: [
+            { id: "manager", active: true },
+            { id: "member", active: true },
+            { id: "inactive", active: false },
+          ],
+          error: null,
+        });
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    },
+  };
+
+  assert.deepEqual(await getWorkspaceUsage(supabase, "workspace"), {
+    activeUsers: 2,
+    limit: 3,
+    unlimited: false,
+    remaining: 1,
+    overLimit: false,
+  });
+});
+
+test("Workspace usage does not use a membership fallback for unrelated RPC errors", async () => {
+  const diagnostics = [];
+  const supabase = {
+    rpc: async () => ({ data: null, error: { code: "42501", message: "private backend detail" } }),
+    from() {
+      throw new Error("Fallback must not run for unrelated RPC errors.");
+    },
+  };
+  assert.equal(await getWorkspaceUsage(
+    supabase,
+    "workspace",
+    (diagnostic) => diagnostics.push(diagnostic),
+  ), null);
+  assert.deepEqual(diagnostics, [{ source: "get_workspace_usage", code: "42501" }]);
 });
 
 test("Workspace usage presentation covers finite, Unlimited, full, and over-limit states", () => {

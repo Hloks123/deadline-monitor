@@ -25,7 +25,7 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(output, filename);
 };
 
-const { buildClientReportRows } = require("./clientReports.ts");
+const { buildClientReportRows, reportColumns } = require("./clientReports.ts");
 
 const data = {
   organisation: { id: "prototype-org", company: "Example Client" },
@@ -135,4 +135,15 @@ test("all client work includes participant assignments in every status without f
   const rejected = rows.find((row) => row.id === "assigned-task:rejected-task");
   assert.equal(rejected.status, "Rejected");
   assert.equal(rejected.cells["Response / Evidence"], "I am unavailable this week.");
+});
+
+test("Work Tracker report exports include the action-register and assignment columns", () => {
+  const columns = reportColumns([], "work-tracker");
+
+  assert.ok(columns.includes("Action ID"));
+  assert.ok(columns.includes("Responsible Person(s) (original)"));
+  assert.ok(columns.includes("Responsible Person(s)"));
+  assert.ok(columns.includes("Document Folder / Link"));
+  assert.ok(columns.includes("Dependencies / Notes"));
+  assert.ok(columns.includes("Review Required?"));
 });

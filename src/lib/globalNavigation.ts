@@ -6,7 +6,7 @@ export type GlobalNavigationAccess = {
 };
 
 export type GlobalNavigationItem = {
-  label: "Dashboard" | "Workspaces" | "Calendar" | "Reminders" | "Settings" | "Account";
+  label: "Dashboard" | "Workspaces" | "Team Performance" | "Accounts" | "Notifications" | "Calendar" | "Reminders" | "Settings" | "Account";
   href: string | null;
   icon: string;
 };
@@ -50,15 +50,22 @@ export function getGlobalNavigationItems(access: GlobalNavigationAccess | null):
     memberships.some(({ role }) => role === "client_administrator" || role === "client_user");
   const consultantOperations = assistant && (mainConsultant || !administrator);
   const administratorDashboard = administrator && !mainConsultant;
+  const taskCapabilitiesEnabled =
+    process.env.NEXT_PUBLIC_PHASE5_TASK_CAPABILITIES_ENABLED === "true" &&
+    process.env.NEXT_PUBLIC_SERVER_BACKED_MY_WORK_ENABLED === "true";
 
-  return [
+  const items: GlobalNavigationItem[] = [
     { label: "Dashboard", href: client ? "/client/global-dashboard" : consultantOperations || administratorDashboard ? "/dashboard" : null, icon: "▦" },
     { label: "Workspaces", href: "/workspaces", icon: "▤" },
+    ...(client ? [{ label: "Team Performance" as const, href: "/team-performance", icon: "◎" }] : []),
+    ...(client ? [{ label: "Accounts" as const, href: "/global-accounts", icon: "♙" }] : []),
+    ...(client ? [{ label: "Notifications" as const, href: taskCapabilitiesEnabled ? "/global-notifications" : null, icon: "♧" }] : []),
     { label: "Calendar", href: client ? "/client/global-calendar" : consultantOperations ? "/calendar" : null, icon: "▦" },
-    { label: "Reminders", href: consultantOperations ? "/reminders" : null, icon: "♧" },
-    { label: "Settings", href: mainConsultant || administrator ? "/settings" : null, icon: "⚙" },
-    { label: "Account", href: administrator || mainConsultant || assistant ? "/account" : client ? "/client/account" : null, icon: "◉" },
+    ...(!client ? [{ label: "Reminders" as const, href: consultantOperations ? "/reminders" : null, icon: "♧" }] : []),
+    { label: "Settings", href: client ? "/global-settings" : mainConsultant || administrator ? "/settings" : assistant ? "/global-settings" : null, icon: "⚙" },
+    ...(!client ? [{ label: "Account" as const, href: administrator || mainConsultant || assistant ? "/account" : null, icon: "◉" }] : []),
   ];
+  return items;
 }
 
 export function isGlobalNavigationItemActive(pathname: string, href: string): boolean {

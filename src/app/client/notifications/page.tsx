@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
 import useClientWorkspaceData from "@/components/client/useClientWorkspaceData";
+import ClientTaskNotificationInbox from "@/components/client/ClientTaskNotificationInbox";
+import ClientTaskReminderPreferences from "@/components/client/ClientTaskReminderPreferences";
 import { CLIENT_WORKSPACE_ORGANISATION_ID } from "@/lib/clientWorkspaceConstants";
 
 function getReadNotificationsKey() {
@@ -31,7 +33,7 @@ function getReadNotificationIds() {
 }
 
 export default function ClientNotificationsPage() {
-  const { notifications } = useClientWorkspaceData();
+  const { notifications, authOrganisationId } = useClientWorkspaceData();
   const [filter, setFilter] = useState<(typeof filters)[number][0]>("all");
   const [readIds, setReadIds] = useState<string[]>(getReadNotificationIds);
 
@@ -51,6 +53,8 @@ export default function ClientNotificationsPage() {
   return (
     <ClientWorkspaceShell title="Notifications">
       <div className="space-y-5 p-4 sm:p-6 lg:p-8">
+        <ClientTaskNotificationInbox workspaceId={authOrganisationId} />
+        <ClientTaskReminderPreferences workspaceId={authOrganisationId} />
         <div>
           <h2 className="text-xl font-bold text-slate-950">Released notifications</h2>
           <p className="mt-1 text-sm text-slate-600">Only approved notifications marked sent or delivered are shown. Consultant drafts and suppressed items are excluded.</p>

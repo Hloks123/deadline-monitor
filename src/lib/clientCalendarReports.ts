@@ -1,8 +1,7 @@
 import {
   Document,
-  Footer,
   HeadingLevel,
-  PageNumber,
+  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -14,6 +13,7 @@ import {
 } from "docx";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx-js-style";
+import { createDocxBrandingFooter } from "./docxBranding";
 import type { ClientActivity } from "@/lib/clientActivities";
 import {
   activityStatusLabel,
@@ -21,6 +21,19 @@ import {
   formatCalendarDate,
   getCalendarWeekDays,
 } from "@/components/client/calendar/calendarUtils";
+import {
+  createPdfReportDetails,
+  drawBrandedReportFooters,
+  drawBrandedReportHeader,
+  drawBrandedReportNotes,
+  drawBrandedReportTable,
+  drawReportSummaryIndicators,
+  loadDeadlineMonitorLogo,
+  loadWorkspacePreparerBranding,
+  loadWorkspaceReportBranding,
+  type WorkspacePreparerBranding,
+  type WorkspaceReportBranding,
+} from "@/lib/pdfReportTemplate";
 
 export type ClientCalendarReportFormat = "csv" | "xlsx" | "pdf" | "docx";
 export type ClientCalendarReportType = "monthly_calendar" | "weekly_calendar" | "activity_list";
@@ -136,7 +149,23 @@ function statusStyle(status: string) {
   return { fill: "DBEAFE", text: "1E40AF" };
 }
 
-function calendarSheet(month: string, activities: ClientActivity[], organisation: string) {
+function brandRgb(value: string | undefined, fallback: string) {
+  return (value || fallback).slice(1).toUpperCase();
+}
+
+function brandStyles(branding?: WorkspaceReportBranding) {
+  return {
+    font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
+    fill: { fgColor: { rgb: brandRgb(branding?.primaryColor, "#0F766E") } },
+  };
+}
+
+function calendarSheet(
+  month: string,
+  activities: ClientActivity[],
+  organisation: string,
+  branding?: WorkspaceReportBranding,
+) {
   const monthGridDays = (() => {
     const [year, monthNumber] = month.split("-").map(Number);
     const first = new Date(Date.UTC(year, monthNumber - 1, 1));
@@ -149,7 +178,7 @@ function calendarSheet(month: string, activities: ClientActivity[], organisation
     });
   })();
   const rows: Array<Array<string | { v: string; s: object }>> = [
-    ["Deadline-Monitor"],
+    [branding?.companyName || "Deadline-Monitor"],
     ["Organisation", organisation],
     ["Monthly Monitoring Calendar", month],
     ["Generated", generatedAt()],
@@ -175,15 +204,36 @@ function calendarSheet(month: string, activities: ClientActivity[], organisation
     }));
   }
   const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet["A1"].s = brandStyles(branding);
+  sheet["A3"].s = {
+    font: { bold: true, color: { rgb: brandRgb(branding?.accentColor, "#14B8A6") } },
+  };
+  ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].forEach((_, columnIndex) => {
+    const cell = sheet[XLSX.utils.encode_cell({ r: 5, c: columnIndex })];
+    if (cell) cell.s = {
+      font: { bold: true, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: brandRgb(branding?.primaryColor, "#0F766E") } },
+      alignment: { horizontal: "center", vertical: "center" },
+    };
+  });
   sheet["!cols"] = Array.from({ length: 7 }, () => ({ wch: 28 }));
   sheet["!rows"] = [{ hpt: 26 }, { hpt: 22 }, { hpt: 22 }, { hpt: 22 }, { hpt: 8 }, { hpt: 24 }, ...Array.from({ length: 6 }, () => ({ hpt: 82 }))];
   return sheet;
 }
 
-function weekSheet(activities: ClientActivity[]) {
+function weekSheet(
+  activities: ClientActivity[],
+  organisation: string,
+  periodLabel: string,
+  branding?: WorkspaceReportBranding,
+) {
   const firstActivityDate = activities[0]?.date;
   const days = firstActivityDate ? getCalendarWeekDays(firstActivityDate) : [];
   const rows: Array<Array<string | { v: string; s: object }>> = [
+    [branding?.companyName || "Deadline-Monitor"],
+    ["Organisation", organisation],
+    ["Weekly Monitoring Calendar", periodLabel],
+    [],
     ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     days.map((date) => {
       const dayActivities = activities.filter((activity) => activity.date === date);
@@ -196,65 +246,132 @@ function weekSheet(activities: ClientActivity[]) {
     }),
   ];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet["A1"].s = brandStyles(branding);
+  sheet["A3"].s = {
+    font: { bold: true, color: { rgb: brandRgb(branding?.accentColor, "#14B8A6") } },
+  };
+  ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].forEach((_, columnIndex) => {
+    const cell = sheet[XLSX.utils.encode_cell({ r: 4, c: columnIndex })];
+    if (cell) cell.s = {
+      font: { bold: true, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: brandRgb(branding?.primaryColor, "#0F766E") } },
+      alignment: { horizontal: "center", vertical: "center" },
+    };
+  });
   sheet["!cols"] = Array.from({ length: 7 }, () => ({ wch: 28 }));
-  sheet["!rows"] = [{ hpt: 24 }, ...Array.from({ length: 1 }, () => ({ hpt: 160 }))];
+  sheet["!rows"] = [{ hpt: 26 }, { hpt: 22 }, { hpt: 22 }, { hpt: 8 }, { hpt: 24 }, { hpt: 160 }];
   return sheet;
 }
 
 function exportExcel(
   type: ClientCalendarReportType,
   month: string,
+  periodLabel: string,
   activities: ClientActivity[],
   organisation: string,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const book = XLSX.utils.book_new();
   if (type !== "activity_list") {
-    const sheet = type === "weekly_calendar" ? weekSheet(activities) : calendarSheet(month, activities, organisation);
+    const sheet = type === "weekly_calendar"
+      ? weekSheet(activities, organisation, periodLabel, branding)
+      : calendarSheet(month, activities, organisation, branding);
+    addExcelBrandingFooter(sheet, type === "weekly_calendar" ? 6 : 12, 6, preparer);
     XLSX.utils.book_append_sheet(book, sheet, type === "weekly_calendar" ? "Week View" : "Calendar");
   }
-  const activitySheet = XLSX.utils.aoa_to_sheet([activityColumns, ...activityRows(activities)]);
+  const headerRow = 5;
+  const activitySheet = XLSX.utils.aoa_to_sheet([
+    [branding?.companyName || "Deadline-Monitor"],
+    ["Organisation", organisation],
+    ["Report", type === "weekly_calendar" ? "Weekly Monitoring Calendar" : type === "monthly_calendar" ? "Monthly Monitoring Calendar" : "Monthly Activity List"],
+    ["Reporting period", periodLabel],
+    [],
+    activityColumns,
+    ...activityRows(activities),
+  ]);
+  activitySheet["A1"].s = brandStyles(branding);
+  activitySheet["A3"].s = {
+    font: { bold: true, color: { rgb: brandRgb(branding?.accentColor, "#14B8A6") } },
+  };
   activitySheet["!cols"] = activityColumns.map((column) => ({ wch: Math.min(34, Math.max(14, column.length + 4)) }));
-  activitySheet["!freeze"] = { xSplit: 0, ySplit: 1 };
-  activitySheet["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: activities.length, c: activityColumns.length - 1 } }) };
+  activitySheet["!freeze"] = { xSplit: 0, ySplit: headerRow + 1 };
+  activityColumns.forEach((_, columnIndex) => {
+    const cell = activitySheet[XLSX.utils.encode_cell({ r: headerRow, c: columnIndex })];
+    if (cell) cell.s = {
+      font: { bold: true, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: brandRgb(branding?.primaryColor, "#0F766E") } },
+      alignment: { wrapText: true, vertical: "center" },
+    };
+  });
+  activitySheet["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: headerRow, c: 0 }, e: { r: headerRow + activities.length, c: activityColumns.length - 1 } }) };
   activities.forEach((activity, index) => {
-    const cell = activitySheet[XLSX.utils.encode_cell({ r: index + 1, c: 7 })];
+    const cell = activitySheet[XLSX.utils.encode_cell({ r: headerRow + 1 + index, c: 7 })];
     if (cell) {
       const color = statusStyle(activityStatusLabel(activity));
       cell.s = { font: { bold: true, color: { rgb: color.text } }, fill: { fgColor: { rgb: color.fill } } };
     }
   });
+  addExcelBrandingFooter(activitySheet, headerRow + activities.length + 2, activityColumns.length - 1, preparer);
   XLSX.utils.book_append_sheet(book, activitySheet, "Activity List");
   XLSX.writeFile(book, name);
 }
 
-function exportPdf(
+function addExcelBrandingFooter(
+  sheet: XLSX.WorkSheet,
+  rowIndex: number,
+  lastColumn: number,
+  preparer?: WorkspacePreparerBranding | null,
+) {
+  const footerStyle = { font: { color: { rgb: "475569" }, italic: true } };
+  const firstCell = XLSX.utils.encode_cell({ r: rowIndex, c: 0 });
+  const lastCell = XLSX.utils.encode_cell({ r: rowIndex, c: lastColumn });
+  if (preparer?.name.trim()) {
+    sheet[firstCell] = { t: "s", v: `Prepared by ${preparer.name}`, s: footerStyle };
+  }
+  sheet[lastCell] = {
+    t: "s",
+    v: lastColumn === 0 && preparer?.name.trim()
+      ? `Prepared by ${preparer.name} · Deadline Monitor`
+      : "Deadline Monitor",
+    s: footerStyle,
+  };
+  sheet["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: rowIndex, c: lastColumn },
+  });
+}
+
+async function exportPdf(
   type: ClientCalendarReportType,
   month: string,
   periodLabel: string,
   organisation: string,
   activities: ClientActivity[],
+  summary: ClientCalendarSummary,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 10;
-  const generated = generatedAt();
   const title = type === "monthly_calendar" ? "Monthly Monitoring Calendar"
     : type === "weekly_calendar" ? "Weekly Monitoring Calendar" : "Monthly Activity List";
-  pdf.setFillColor(2, 6, 23);
-  pdf.rect(0, 0, pageWidth, 27, "F");
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFontSize(18);
-  pdf.text("Deadline-Monitor", margin, 12);
-  pdf.setFontSize(11);
-  pdf.text(`${title} · ${periodLabel}`, margin, 21);
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFontSize(8);
-  pdf.text(`Organisation: ${organisation}`, margin, 33);
-  pdf.text(`Generated: ${generated}`, margin, 39);
-  let contentEndY = 45;
+  const details = createPdfReportDetails(title, organisation, periodLabel);
+  const logo = await loadDeadlineMonitorLogo();
+  let y = drawBrandedReportHeader(pdf, details, branding?.logo, branding);
+  y = drawReportSummaryIndicators(pdf, [
+    { label: "Total activities", value: summary.total },
+    { label: "Tasks scheduled", value: summary.tasksScheduled },
+    { label: "Completed tasks", value: summary.completedTasks },
+    { label: "Overdue work", value: summary.overdueWork },
+    { label: "Records expiring", value: summary.recordsExpiring },
+    { label: "Expired records", value: summary.expiredRecords },
+    { label: "Awaiting confirmation", value: summary.awaitingConfirmation },
+  ], y, branding);
 
   if (type === "monthly_calendar") {
     const [year, monthNumber] = month.split("-").map(Number);
@@ -266,14 +383,18 @@ function exportPdf(
       current.setUTCDate(start.getUTCDate() + index);
       return current.toISOString().slice(0, 10);
     });
-    const top = 45;
-    const weekdayHeight = 7;
-    const gridHeight = 116;
+    const top = y;
+    const weekdayHeight = 8;
+    const gridHeight = 112;
     const cellWidth = (pageWidth - margin * 2) / 7;
     const cellHeight = gridHeight / 6;
-    pdf.setFontSize(7);
+    pdf.setFontSize(8);
     ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].forEach((day, index) => {
-      pdf.setFillColor(15, 118, 110);
+      pdf.setFillColor(
+        parseInt(brandRgb(branding?.primaryColor, "#0F766E").slice(0, 2), 16),
+        parseInt(brandRgb(branding?.primaryColor, "#0F766E").slice(2, 4), 16),
+        parseInt(brandRgb(branding?.primaryColor, "#0F766E").slice(4, 6), 16),
+      );
       pdf.rect(margin + index * cellWidth, top, cellWidth, weekdayHeight, "F");
       pdf.setTextColor(255, 255, 255);
       pdf.setFont("helvetica", "bold");
@@ -289,75 +410,67 @@ function exportPdf(
       pdf.rect(x, y, cellWidth, cellHeight, "FD");
       pdf.setTextColor(inMonth ? 15 : 148, inMonth ? 23 : 163, inMonth ? 42 : 184);
       pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(7);
+      pdf.setFontSize(8);
       pdf.text(String(Number(date.slice(-2))), x + 1.5, y + 4);
       const dayActivities = activities.filter((activity) => activity.date === date);
       pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(5.5);
-      dayActivities.slice(0, 3).forEach((activity, activityIndex) => {
+      pdf.setFontSize(6.5);
+      dayActivities.slice(0, 2).forEach((activity, activityIndex) => {
         const status = activityStatusLabel(activity);
         const mark = activity.status === "completed" ? "✓" : activity.status === "overdue" || activity.status === "expired" ? "!" : "•";
-        const text = pdf.splitTextToSize(`${mark} ${activity.time ? `${activity.time} ` : ""}${activity.title} · ${status}`, cellWidth - 3)[0] || "";
+        const lines = pdf.splitTextToSize(`${mark} ${activity.time ? `${activity.time} ` : ""}${activity.title} · ${status}`, cellWidth - 3);
         pdf.setTextColor(51, 65, 85);
-        pdf.text(text, x + 1.5, y + 9 + activityIndex * 5);
+        const firstLine = lines[0] || "";
+        pdf.text(lines.length > 1 ? `${firstLine.slice(0, -1)}…` : firstLine, x + 1.5, y + 9 + activityIndex * 5);
       });
-      if (dayActivities.length > 3) {
-        pdf.setFontSize(5);
-        pdf.text(`+${dayActivities.length - 3} more`, x + 1.5, y + 25);
+      if (dayActivities.length > 2) {
+        pdf.setFontSize(6);
+        pdf.text(`+${dayActivities.length - 2} more`, x + 1.5, y + 19);
       }
     });
-    contentEndY = top + weekdayHeight + gridHeight;
+    y = top + weekdayHeight + gridHeight;
+    pdf.addPage();
+    y = drawBrandedReportHeader(pdf, details, branding?.logo, branding) + 2;
+    y = drawBrandedReportTable(
+      pdf,
+      details,
+      activityColumns,
+      activities.map((activity) => ({
+        values: activityValues(activity),
+        statusColor: statusStyle(activityStatusLabel(activity)),
+      })),
+      y,
+      branding?.logo,
+      branding,
+    );
   } else {
-    const columns = activityColumns;
-    const tableWidth = pageWidth - margin * 2;
-    const columnWidth = tableWidth / columns.length;
-    let y = 48;
-    pdf.setFillColor(15, 118, 110);
-    pdf.rect(margin, y, tableWidth, 7, "F");
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(6);
-    pdf.setTextColor(255, 255, 255);
-    columns.forEach((column, index) => pdf.text(column, margin + index * columnWidth + 1, y + 4.7));
-    y += 7;
-    activities.forEach((activity) => {
-      const values = activityValues(activity);
-      const wrapped = values.map((value) => pdf.splitTextToSize(value, columnWidth - 2));
-      const lineCount = Math.max(1, ...wrapped.map((lines) => lines.length));
-      const height = Math.max(7, lineCount * 3 + 2);
-      if (y + height > pageHeight - 14) {
-        pdf.addPage();
-        y = 14;
-      }
-      values.forEach((value, index) => {
-        pdf.setTextColor(51, 65, 85);
-        pdf.setFontSize(5.5);
-        pdf.text(pdf.splitTextToSize(value, columnWidth - 2).slice(0, Math.floor((height - 1) / 3)), margin + index * columnWidth + 1, y + 3.5);
-      });
-      pdf.setDrawColor(226, 232, 240);
-      pdf.rect(margin, y, tableWidth, height);
-      y += height;
-    });
-    contentEndY = y;
+    y = drawBrandedReportTable(
+      pdf,
+      details,
+      activityColumns,
+      activities.map((activity) => ({
+        values: activityValues(activity),
+        statusColor: statusStyle(activityStatusLabel(activity)),
+      })),
+      y,
+      branding?.logo,
+      branding,
+    );
   }
 
-  const needsLegendPage = contentEndY + 24 > pageHeight - 8;
-  if (needsLegendPage) pdf.addPage();
-  const legendY = needsLegendPage ? 18 : contentEndY + 5;
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text("Legend: ✓ Completed  • Scheduled task  ! Overdue / Expired  ◷ Awaiting confirmation  Expiring soon", margin, legendY);
-  pdf.setFont("helvetica", "italic");
-  pdf.setFontSize(6.5);
-  pdf.setTextColor(71, 85, 105);
-  pdf.text(pdf.splitTextToSize(clientCalendarReportDisclaimer, pageWidth - margin * 2), margin, legendY + 5);
-  for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
-    pdf.setPage(page);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7);
-    pdf.setTextColor(100, 116, 139);
-    pdf.text(`Page ${page} of ${pdf.getNumberOfPages()}`, pageWidth - margin, pageHeight - 5, { align: "right" });
+  const legend = "Legend: Completed · Scheduled task · Overdue / Expired · Awaiting confirmation · Expiring soon";
+  const notesHeight =
+    pdf.splitTextToSize(legend, pageWidth - margin * 2).length * 7.5 * 0.42 + 5 +
+    pdf.splitTextToSize(clientCalendarReportDisclaimer, pageWidth - margin * 2).length * 7 * 0.42 + 5;
+  if (y + notesHeight + 3 > pageHeight - 17) {
+    pdf.addPage();
+    y = drawBrandedReportHeader(pdf, details, branding?.logo, branding) + 3;
   }
+  drawBrandedReportNotes(pdf, details, [
+    { text: legend, bold: true },
+    { text: clientCalendarReportDisclaimer, italic: true },
+  ], y + 3, branding?.logo, branding);
+  drawBrandedReportFooters(pdf, logo, branding, preparer);
   downloadBlob(pdf.output("blob"), name);
 }
 
@@ -369,6 +482,8 @@ async function exportWord(
   activities: ClientActivity[],
   summary: ClientCalendarSummary,
   name: string,
+  branding?: WorkspaceReportBranding,
+  preparer?: WorkspacePreparerBranding | null,
 ) {
   const grouped = new Map<string, ClientActivity[]>();
   for (const activity of activities) {
@@ -385,7 +500,7 @@ async function exportWord(
   ]);
   const tableRows = [
     new TableRow({ children: activityColumns.map((column) => new TableCell({
-      shading: { type: ShadingType.SOLID, color: "0F766E" },
+      shading: { type: ShadingType.SOLID, color: (branding?.primaryColor || "#0F766E").slice(1).toUpperCase() },
       children: [new Paragraph({ children: [new TextRun({ text: column, bold: true, color: "FFFFFF" })] })],
     })) }),
     ...activities.map((activity) => new TableRow({ children: activityValues(activity).map((value, index) => {
@@ -396,15 +511,34 @@ async function exportWord(
       });
     }) })),
   ];
+  const primaryColor = brandRgb(branding?.primaryColor, "#0F766E");
+  const accentColor = brandRgb(branding?.accentColor, "#14B8A6");
   const title = type === "monthly_calendar" ? "Monthly Monitoring Calendar"
     : type === "weekly_calendar" ? "Weekly Monitoring Calendar" : "Monthly Activity List";
+  const imageWidth = branding?.logo
+    ? Math.min(180, 60 * branding.logo.width / branding.logo.height)
+    : 0;
+  const logoBytes = branding?.logo
+    ? Uint8Array.from(atob(branding.logo.dataUrl.split(",")[1]), (character) => character.charCodeAt(0))
+    : undefined;
+  const workspaceLogo = branding?.logo && logoBytes
+    ? new ImageRun({
+        data: logoBytes,
+        transformation: {
+          width: imageWidth,
+          height: imageWidth * branding.logo.height / branding.logo.width,
+        },
+        type: "png",
+      })
+    : null;
   const document = new Document({
     sections: [{
-      properties: { page: { size: { orientation: "landscape" } } },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: "right", children: [new TextRun("Page "), new TextRun({ children: [PageNumber.CURRENT] })] })] }) },
+      properties: { page: { size: { orientation: "landscape" }, margin: { top: 720, right: 720, bottom: 720, left: 720 } } },
+      footers: { default: createDocxBrandingFooter(await loadDeadlineMonitorLogo(), preparer) },
       children: [
-        new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: "Deadline-Monitor", bold: true })] }),
-        new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(`${title} · ${periodLabel}`)] }),
+        ...(workspaceLogo ? [new Paragraph({ children: [workspaceLogo] })] : []),
+        new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: branding?.companyName || "Deadline-Monitor", bold: true, color: primaryColor })] }),
+        new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: `${title} · ${periodLabel}`, color: accentColor })] }),
         new Paragraph({ children: [new TextRun({ text: "Organisation: ", bold: true }), new TextRun(organisation)] }),
         new Paragraph({ children: [new TextRun({ text: "Generated: ", bold: true }), new TextRun(generatedAt())] }),
         new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun(type === "weekly_calendar" ? "Weekly summary" : "Monthly summary")] }),
@@ -414,7 +548,11 @@ async function exportWord(
           ...schedule,
         ]),
         new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun("Activity table")] }),
-        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: activityColumns.map(() => Math.floor(15360 / activityColumns.length)),
+          rows: tableRows,
+        }),
         new Paragraph({ spacing: { before: 240 }, children: [new TextRun({ text: "Legend: Completed · Scheduled task · Expiring soon · Overdue / Expired · Awaiting confirmation", italics: true, color: "475569" })] }),
         new Paragraph({ spacing: { before: 120 }, children: [new TextRun({ text: clientCalendarReportDisclaimer, italics: true, color: "475569" })] }),
       ],
@@ -431,6 +569,9 @@ export async function exportClientCalendarReport(input: {
   organisation: string;
   activities: ClientActivity[];
   summary: ClientCalendarSummary;
+  workspaceId?: string;
+  branding?: WorkspaceReportBranding;
+  includePreparer?: boolean;
 }) {
   if (!input.activities.length) throw new Error("Cannot export an empty Calendar report.");
   if (input.format === "csv" && input.type !== "activity_list") {
@@ -441,13 +582,22 @@ export async function exportClientCalendarReport(input: {
     downloadCsv(input.activities, `${base}.csv`);
     return;
   }
+  const branding = input.branding ?? (input.workspaceId
+    ? await loadWorkspaceReportBranding(input.workspaceId)
+    : undefined);
+  let preparer: WorkspacePreparerBranding | null = null;
+  if (input.includePreparer) {
+    if (!input.workspaceId) throw new Error("Select one Workspace before including preparer branding.");
+    preparer = await loadWorkspacePreparerBranding(input.workspaceId);
+    if (!preparer) throw new Error("Authorised preparer details are not configured.");
+  }
   if (input.format === "xlsx") {
-    exportExcel(input.type, input.month, input.activities, input.organisation, `${base}.xlsx`);
+    exportExcel(input.type, input.month, input.periodLabel, input.activities, input.organisation, `${base}.xlsx`, branding, preparer);
     return;
   }
   if (input.format === "pdf") {
-    exportPdf(input.type, input.month, input.periodLabel, input.organisation, input.activities, `${base}.pdf`);
+    await exportPdf(input.type, input.month, input.periodLabel, input.organisation, input.activities, input.summary, `${base}.pdf`, branding, preparer);
     return;
   }
-  await exportWord(input.type, input.month, input.periodLabel, input.organisation, input.activities, input.summary, `${base}.docx`);
+  await exportWord(input.type, input.month, input.periodLabel, input.organisation, input.activities, input.summary, `${base}.docx`, branding, preparer);
 }

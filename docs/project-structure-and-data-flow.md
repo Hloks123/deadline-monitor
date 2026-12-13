@@ -123,7 +123,7 @@ The older consultant operating screens use browser-side stores in `src/lib/`, in
 - [`clientWorkspaceStore.ts`](../src/lib/clientWorkspaceStore.ts) — responsible people, work trackers, and checklist/work items.
 - [`recurringTasks/`](../src/lib/recurringTasks) — recurring task definitions and their occurrences.
 
-These stores read and write `localStorage` in the user's browser. This means that **not all main-consultant operational data is automatically shared through Supabase**. Data in these stores is tied to the browser/device until it is explicitly imported into the shared workspace.
+These stores still read and write `localStorage` in the user's browser. Server API routes and additive tables now exist for recurring tasks, occurrences, checklist templates, runs, and completion history, but the UI is not connected to them and the migrations have not been applied. This means that **not all main-consultant operational data is automatically shared through Supabase**. Data in these stores remains tied to the browser/device until a verified server-backed cutover is implemented.
 
 ### B. Importing a client workspace for assistants and client views
 
@@ -144,7 +144,8 @@ The version check prevents a stale assistant browser from silently overwriting a
 2. Shared record data comes from `organisation_client_records`; team details come from active profiles and memberships.
 3. Assigned client tasks use `/api/client/tasks`. `GET` returns the signed-in user's tasks and tasks they created. `POST` creates one task row per selected active assignee. `PATCH` handles task actions such as accepting, rejecting, or reassigning.
 4. Rejecting a task requires a non-empty reason. The reason is stored in the task's response note alongside its current status.
-5. Calendar and report views select from the data available to that workspace. Client reports include shared records and task/work information rather than relying only on a single screen's currently displayed rows.
+5. `/api/client/recurring-tasks`, `/api/client/task-occurrences`, and `/api/client/checklists/*` provide a separate Workspace-scoped API foundation. These endpoints are not used by the UI yet; local recurring work and checklists remain authoritative until migration and integration tests pass.
+6. Calendar and report views select from the data available to that workspace. Client reports include shared records and task/work information rather than relying only on a single screen's currently displayed rows.
 
 Client API routes validate the organisation membership on the server; a client cannot choose an arbitrary organisation ID to read or change.
 
@@ -161,6 +162,8 @@ Report export helpers are in the client/report-related library modules and produ
 | Sign-in credentials and session | Supabase Auth | Session is carried with Supabase SSR cookies. |
 | Profiles, platform roles, organisation membership | Supabase tables | Access resolver and RLS use these to establish scope. |
 | Main consultant legacy records, client directory, trackers, task definitions | Browser `localStorage` | Device/browser-local; not automatically synced. |
+| Recurring tasks and occurrences | `organisation_recurring_tasks`, `organisation_task_occurrences` and client APIs | API/schema foundation exists; UI and data remain browser-local pending migration and cutover. |
+| Checklist templates and completion history | `organisation_checklist_*` tables and client APIs | API/schema foundation exists; UI and data remain browser-local pending migration and cutover. |
 | Assistant workspace copy | `organisation_workspace_snapshots` | Imported snapshot, scoped by organisation and assistant membership. |
 | Client-visible record projection | `organisation_client_records` | Shared projection derived from imported records. |
 | Client-assigned tasks and responses | `organisation_tasks` | Server-backed, organisation-scoped, with status and response note. |
@@ -180,6 +183,8 @@ The migrations build the tenant model in stages. The main tables include:
 - `organisation_workspace_snapshots` — imported assistant workspace snapshots.
 - `organisation_client_records` — records shared with client workspaces.
 - `organisation_tasks` — individually assigned client tasks.
+- `organisation_recurring_tasks` and `organisation_task_occurrences` — additive persistence foundation used by server API routes; not connected to the UI.
+- `organisation_checklist_*` — additive template, run, item, and completion-history foundation used by server API routes; not connected to the UI.
 
 Migration SQL also defines helper functions and RLS policies. Review the policies alongside the API route when changing who can read or mutate a table. Supabase project settings for local development are in [`supabase/config.toml`](../supabase/config.toml); ordered schema changes are in [`supabase/migrations/`](../supabase/migrations).
 

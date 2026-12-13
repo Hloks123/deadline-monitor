@@ -8,6 +8,8 @@ import {
 } from "react";
 
 import WorkspaceShell from "@/components/workspace/WorkspaceShell";
+import WorkspaceReportPrintHeader from "@/components/client/WorkspaceReportPrintHeader";
+import WorkspaceDocumentBrandingFooter from "@/components/client/WorkspaceDocumentBrandingFooter";
 
 import {
   CategoryOne,
@@ -45,6 +47,12 @@ import {
   type ClientReportFormat,
   type ClientReportRow,
 } from "@/lib/clientReports";
+import {
+  loadWorkspacePreparerSettings,
+  loadWorkspaceReportBranding,
+  type WorkspacePreparerSettings,
+  type WorkspaceReportBranding,
+} from "@/lib/pdfReportTemplate";
 import {
   OccurrenceStatus,
   RecurringTask,
@@ -550,6 +558,29 @@ export default function ReportsPage() {
   const [search, setSearch] = useState("");
   const [organisation, setOrganisation] =
     useState("All");
+  const selectedWorkspaceId = organisation === "All" ? "" : organisation;
+  const [brandingResult, setBrandingResult] = useState<{
+    workspaceId: string;
+    branding: WorkspaceReportBranding | null;
+    error: string;
+  } | null>(null);
+  const currentBrandingResult = brandingResult?.workspaceId === selectedWorkspaceId
+    ? brandingResult
+    : null;
+  const reportBranding = currentBrandingResult?.branding ?? null;
+  const brandingLoading = Boolean(selectedWorkspaceId && !currentBrandingResult);
+  const brandingError = currentBrandingResult?.error ?? "";
+  const [preparerResult, setPreparerResult] = useState<{
+    workspaceId: string;
+    settings: WorkspacePreparerSettings | null;
+    error: string;
+  } | null>(null);
+  const currentPreparerResult = preparerResult?.workspaceId === selectedWorkspaceId
+    ? preparerResult
+    : null;
+  const preparerSettings = currentPreparerResult?.settings ?? null;
+  const preparerLoading = Boolean(selectedWorkspaceId && !currentPreparerResult);
+  const [includePreparer, setIncludePreparer] = useState(false);
   const [reportType, setReportType] =
     useState<ConsultantReportType>("expired-records");
   const [reportMonth, setReportMonth] =
@@ -582,6 +613,44 @@ export default function ReportsPage() {
 
   const [notice, setNotice] = useState("");
   const [recordLoadError, setRecordLoadError] = useState("");
+
+  useEffect(() => {
+    if (!selectedWorkspaceId) {
+      return;
+    }
+
+    let active = true;
+    void loadWorkspaceReportBranding(selectedWorkspaceId).then((branding) => {
+      if (active) setBrandingResult({ workspaceId: selectedWorkspaceId, branding, error: "" });
+    }).catch(() => {
+      if (active) setBrandingResult({
+        workspaceId: selectedWorkspaceId,
+        branding: null,
+        error: "Workspace branding could not be loaded for this report.",
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedWorkspaceId]);
+
+  useEffect(() => {
+    if (!selectedWorkspaceId) return;
+    let active = true;
+    void loadWorkspacePreparerSettings(selectedWorkspaceId).then((settings) => {
+      if (active) setPreparerResult({ workspaceId: selectedWorkspaceId, settings, error: "" });
+    }).catch(() => {
+      if (active) setPreparerResult({
+        workspaceId: selectedWorkspaceId,
+        settings: null,
+        error: "Authorised preparer details could not be loaded.",
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedWorkspaceId]);
 
   async function loadData() {
     setGeneratedAt(new Date().toLocaleString("en-ZA"));
@@ -1357,10 +1426,16 @@ export default function ReportsPage() {
         : reportType === "notification-history"
           ? "All available history"
           : "Current monitoring position";
+  const printBranding = reportBranding || {
+    companyName: "Deadline Monitor",
+    primaryColor: "#0F766E",
+    accentColor: "#14B8A6",
+  };
 
   function clearFilters() {
     setSearch("");
     setOrganisation("All");
+    setIncludePreparer(false);
     setCategoryOne("All");
     setCategoryTwo("All");
     setRisk("All");
@@ -1396,6 +1471,7 @@ export default function ReportsPage() {
       | "requires-action"
   ) {
     setOrganisation(organisationId);
+    setIncludePreparer(false);
     setCategoryOne("All");
     setCategoryTwo("All");
     setRisk("All");
@@ -1418,6 +1494,17 @@ export default function ReportsPage() {
       return;
     }
 
+    if (format !== "csv" && selectedWorkspaceId &&
+        (brandingLoading || brandingError || !reportBranding)) {
+      setNotice(brandingError || "Wait for the selected Workspace branding to load before exporting.");
+      return;
+    }
+    if (includePreparer && selectedWorkspaceId &&
+        (preparerLoading || currentPreparerResult?.error || !preparerSettings?.name.trim())) {
+      setNotice(currentPreparerResult?.error || "Wait for authorised preparer settings to load.");
+      return;
+    }
+
     try {
       await exportClientReport({
         format,
@@ -1434,6 +1521,9 @@ export default function ReportsPage() {
             "Organisation Name": row.cells.Organisation || "",
           },
         })),
+        ...(selectedWorkspaceId ? { workspaceId: selectedWorkspaceId } : {}),
+        branding: printBranding,
+        includePreparer: Boolean(selectedWorkspaceId && includePreparer && preparerSettings?.name.trim()),
       });
       setNotice(`${selectedReportName} was downloaded.`);
     } catch (error) {
@@ -1445,6 +1535,10 @@ export default function ReportsPage() {
   function printSelectedReport() {
     if (!selectedReportRows.length) {
       setNotice("No items match this report.");
+      return;
+    }
+    if (selectedWorkspaceId && (brandingLoading || brandingError || !reportBranding)) {
+      setNotice(brandingError || "Wait for the selected Workspace branding to load before printing.");
       return;
     }
 
@@ -1552,7 +1646,7 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={() => void exportSelectedReport("xlsx")}
-            disabled={!selectedReportRows.length}
+            disabled={!selectedReportRows.length || Boolean(selectedWorkspaceId && (brandingLoading || brandingError || !reportBranding))}
             className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Export Excel
@@ -1561,7 +1655,7 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={() => void exportSelectedReport("docx")}
-            disabled={!selectedReportRows.length}
+            disabled={!selectedReportRows.length || Boolean(selectedWorkspaceId && (brandingLoading || brandingError || !reportBranding))}
             className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Export Word
@@ -1570,7 +1664,7 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={() => void exportSelectedReport("pdf")}
-            disabled={!selectedReportRows.length}
+            disabled={!selectedReportRows.length || Boolean(selectedWorkspaceId && (brandingLoading || brandingError || !reportBranding))}
             className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Download PDF
@@ -1589,7 +1683,7 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={printSelectedReport}
-            disabled={!selectedReportRows.length}
+            disabled={!selectedReportRows.length || Boolean(selectedWorkspaceId && (brandingLoading || brandingError || !reportBranding))}
             className="min-h-[44px] rounded-xl bg-teal-600 px-5 font-semibold text-white hover:bg-teal-700"
           >
             Print Report
@@ -1612,6 +1706,16 @@ export default function ReportsPage() {
             background: white !important;
           }
 
+          @page {
+            size: A4 landscape;
+            margin: 10mm 10mm 20mm;
+            @bottom-center {
+              content: "Page " counter(page) " of " counter(pages);
+              color: #64748b;
+              font-size: 8pt;
+            }
+          }
+
           .report-print-header {
             display: block !important;
           }
@@ -1630,8 +1734,23 @@ export default function ReportsPage() {
             box-shadow: none !important;
           }
 
-          @page {
-            margin: 16mm;
+          body.consultant-report-print-active #selected-report-preview table {
+            width: 100% !important;
+            min-width: 0 !important;
+            table-layout: fixed;
+          }
+
+          body.consultant-report-print-active #selected-report-preview th,
+          body.consultant-report-print-active #selected-report-preview td {
+            overflow-wrap: anywhere;
+            padding: 4pt !important;
+            vertical-align: top;
+            font-size: 9pt;
+          }
+
+          body.consultant-report-print-active #selected-report-preview thead {
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
           }
         }
       `}</style>
@@ -1642,39 +1761,8 @@ export default function ReportsPage() {
             Report record data is unavailable: {recordLoadError}
           </div>
         )}
-        {/* PRINT HEADER */}
-        <section className="report-print-header hidden border-b-2 border-teal-600 pb-5">
-          <p className="text-sm font-bold uppercase tracking-wider text-teal-700">
-            Deadline-Monitor
-          </p>
-
-          <h1 className="mt-1 text-3xl font-bold text-slate-950">
-            Monthly Monitoring Report
-          </h1>
-
-          <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
-            <p>
-              <strong>Client:</strong>{" "}
-              {selectedOrganisationName}
-            </p>
-
-            <p>
-              <strong>Generated:</strong>{" "}
-              {generatedDate()}
-            </p>
-
-            <p>
-              <strong>Reporting period:</strong>{" "}
-              Current monitoring position
-            </p>
-
-            <p>
-              <strong>Prepared by:</strong>{" "}
-              Hlokomela Ramaoto
-            </p>
-          </div>
-        </section>
-
+        {brandingLoading && selectedWorkspaceId && <p role="status" className="text-sm text-slate-600">Loading selected Workspace branding…</p>}
+        {brandingError && selectedWorkspaceId && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{brandingError}</p>}
         {notice && (
           <div
             role="status"
@@ -1703,6 +1791,7 @@ export default function ReportsPage() {
               value={organisation}
               onChange={(event) => {
                 setOrganisation(event.target.value);
+                setIncludePreparer(false);
                 setCategoryOne("All");
                 setCategoryTwo("All");
                 setRisk("All");
@@ -1721,6 +1810,17 @@ export default function ReportsPage() {
               ))}
             </select>
           </label>
+          {selectedWorkspaceId && preparerSettings?.name.trim() && (
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={includePreparer}
+                disabled={preparerLoading}
+                onChange={(event) => setIncludePreparer(event.target.checked)}
+              />
+              Include authorised preparer branding
+            </label>
+          )}
 
           <label className="grid gap-2 text-sm font-semibold text-slate-700">
             Report
@@ -1758,8 +1858,15 @@ export default function ReportsPage() {
           aria-labelledby="selected-report-heading"
           className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
         >
+          <WorkspaceReportPrintHeader
+            className="report-print-header hidden"
+            branding={printBranding}
+            title={`${selectedReportName} · ${selectedReportPeriod}`}
+            details={`Workspace: ${selectedOrganisationName}`}
+            generatedAt={generatedAt || generatedDate()}
+          />
           <div className="border-b border-slate-200 p-5">
-            <p className="text-sm font-bold uppercase tracking-wider text-teal-700">
+            <p className="print:hidden text-sm font-bold uppercase tracking-wider text-teal-700">
               Deadline-Monitor
             </p>
             <h2
@@ -1812,6 +1919,11 @@ export default function ReportsPage() {
           <p className="border-t border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
             {reportDisclaimer}
           </p>
+          <WorkspaceDocumentBrandingFooter
+            className="report-print-footer hidden"
+            workspaceId={selectedWorkspaceId}
+            preparer={includePreparer ? preparerSettings : null}
+          />
         </section>
 
         {/* METRICS */}

@@ -10,6 +10,13 @@ export type WorkspaceUsage = {
   overLimit: boolean;
 };
 
+export type WorkspaceUsageDiagnostic = {
+  source: string;
+  code: string;
+};
+
+type WorkspaceUsageDiagnosticHandler = (diagnostic: WorkspaceUsageDiagnostic) => void;
+
 export type OperationalMembershipInput = {
   role: string;
   active: boolean;
@@ -106,14 +113,84 @@ export function validateWorkspaceLimitReduction(
   return { ok: true };
 }
 
+function isMissingWorkspaceUsageFunction(error: unknown) {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  return error.code === "42883" || error.code === "PGRST202";
+}
+
+async function getWorkspaceUsageFromMemberships(
+  supabase: SupabaseClient,
+  organisationId: string,
+  onDiagnostic?: WorkspaceUsageDiagnosticHandler,
+): Promise<WorkspaceUsage | null> {
+  const organisationResult = await supabase
+    .from("organisations")
+    .select("active_user_limit")
+    .eq("id", organisationId)
+    .maybeSingle();
+  if (organisationResult.error || !organisationResult.data) {
+    reportWorkspaceUsageDiagnostic(
+      onDiagnostic,
+      "organisations",
+      organisationResult.error ?? "missing data",
+    );
+    return null;
+  }
+  const limit = organisationResult.data.active_user_limit;
+  if (!isValidActiveUserLimit(limit)) {
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "organisations", "invalid limit");
+    return null;
+  }
+
+  const membershipsResult = await supabase
+    .from("organisation_memberships")
+    .select("user_id,role,active")
+    .eq("organisation_id", organisationId)
+    .in("role", ["assistant_consultant", "client_administrator", "client_user"]);
+  if (membershipsResult.error) {
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "organisation memberships", membershipsResult.error);
+    return null;
+  }
+  const memberships = membershipsResult.data ?? [];
+  const userIds = [...new Set(memberships.map(({ user_id }) => user_id))];
+  const profilesResult = userIds.length
+    ? await supabase.from("profiles").select("id,active").in("id", userIds)
+    : { data: [], error: null };
+  if (profilesResult.error) {
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "profiles", profilesResult.error);
+    return null;
+  }
+  const activeProfileIds = new Set(
+    (profilesResult.data ?? []).filter(({ active }) => active).map(({ id }) => id),
+  );
+  const activeUsers = countActiveOperationalUsers(memberships.map((membership) => ({
+    userId: membership.user_id,
+    role: membership.role,
+    active: membership.active,
+    profileActive: activeProfileIds.has(membership.user_id),
+  })));
+  return calculateWorkspaceUsage(activeUsers, limit);
+}
+
 export async function getWorkspaceUsage(
   supabase: SupabaseClient,
   organisationId: string,
+  onDiagnostic?: WorkspaceUsageDiagnosticHandler,
 ): Promise<WorkspaceUsage | null> {
   const { data, error } = await supabase.rpc("get_workspace_usage", {
     target_organisation_id: organisationId,
   });
-  if (error || !data || typeof data !== "object") return null;
+  if (error) {
+    if (isMissingWorkspaceUsageFunction(error)) {
+      return getWorkspaceUsageFromMemberships(supabase, organisationId, onDiagnostic);
+    }
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "get_workspace_usage", error);
+    return null;
+  }
+  if (!data || typeof data !== "object") {
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "get_workspace_usage", "invalid response");
+    return null;
+  }
 
   const value = data as Record<string, unknown>;
   if (
@@ -128,6 +205,7 @@ export async function getWorkspaceUsage(
     !(value.remaining === null || typeof value.remaining === "number") ||
     typeof value.overLimit !== "boolean"
   ) {
+    reportWorkspaceUsageDiagnostic(onDiagnostic, "get_workspace_usage", "invalid response");
     return null;
   }
 
@@ -138,4 +216,16 @@ export async function getWorkspaceUsage(
     remaining: value.remaining as number | null,
     overLimit: value.overLimit,
   };
+}
+
+function reportWorkspaceUsageDiagnostic(
+  onDiagnostic: WorkspaceUsageDiagnosticHandler | undefined,
+  source: string,
+  error: unknown,
+) {
+  const code = typeof error === "object" && error !== null && "code" in error &&
+    typeof error.code === "string" && /^[A-Z0-9]{5}$/.test(error.code)
+    ? error.code
+    : "invalid_response";
+  onDiagnostic?.({ source, code });
 }

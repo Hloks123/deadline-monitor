@@ -12,6 +12,7 @@ import {
 } from "@/lib/globalNavigation";
 import { getWorkspaceNavigationItems } from "@/lib/workspaceNavigation";
 import { isGlobalOperations } from "@/lib/globalOperationsSelectors";
+import { useGlobalUnreadCount } from "@/components/global/useGlobalUnreadCount";
 
 type GlobalNavigationProps = {
   onNavigate?: () => void;
@@ -75,6 +76,7 @@ export function GlobalNavigationLinks({
   pathname: string;
   onNavigate?: () => void;
 }) {
+  const unreadCount = useGlobalUnreadCount();
   return (
     <nav aria-label="Global navigation" className="space-y-0.5">
       {getGlobalNavigationItems(access).map((item) => {
@@ -85,6 +87,11 @@ export function GlobalNavigationLinks({
               {item.icon}
             </span>
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.label === "Notifications" && unreadCount !== null && unreadCount > 0 && (
+              <span aria-label={`${unreadCount} unread`} className="flex min-w-[24px] items-center justify-center rounded-full bg-red-600 px-1.5 py-1 text-[11px] font-bold text-white">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
           </>
         );
         if (!item.href) {
@@ -106,11 +113,6 @@ export function GlobalNavigationLinks({
             }`}
           >
             {content}
-            {item.label === "Reminders" && (
-              <span className={`flex min-w-[24px] items-center justify-center rounded-full px-1.5 py-1 text-[11px] font-bold ${active ? "bg-white text-teal-700" : "bg-red-500 text-white"}`}>
-                3
-              </span>
-            )}
           </Link>
         );
       })}

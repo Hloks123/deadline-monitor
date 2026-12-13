@@ -31,7 +31,15 @@ type ClientWorkspaceContextState =
       userName: string;
       jobTitle: string;
       isSeniorManager: boolean;
+      workspaceType: string;
     };
+
+type WorkspaceBrandingState = {
+  workspaceId: string;
+  primaryColor: string | null;
+  accentColor: string | null;
+  hasLogo: boolean;
+} | null;
 
 export default function ClientWorkspaceShell({
   children,
@@ -59,6 +67,71 @@ export default function ClientWorkspaceShell({
   ] = useState<ClientWorkspaceContextState>({
     status: "loading",
   });
+  const [workspaceBranding, setWorkspaceBranding] =
+    useState<WorkspaceBrandingState>(null);
+  const [brandingError, setBrandingError] = useState("");
+
+  useEffect(() => {
+    if (!selectionReady || !selectedWorkspaceId) {
+      return;
+    }
+
+    let active = true;
+    async function loadBranding() {
+      try {
+        const response = await fetch(
+          `/api/client/branding?workspace=${encodeURIComponent(selectedWorkspaceId)}`,
+          { cache: "no-store" },
+        );
+        const result: unknown = await response.json();
+        const branding =
+          isRecord(result) ? result.branding : null;
+        if (
+          !response.ok ||
+          !isRecord(branding) ||
+          (branding.primaryColor !== null &&
+            typeof branding.primaryColor !== "string") ||
+          (branding.accentColor !== null &&
+            typeof branding.accentColor !== "string") ||
+          typeof branding.hasLogo !== "boolean"
+        ) {
+          throw new Error(
+            getWorkspaceErrorMessage(result) ||
+              "Workspace branding could not be loaded.",
+          );
+        }
+        if (!active) return;
+        setWorkspaceBranding({
+          workspaceId: selectedWorkspaceId,
+          primaryColor: branding.primaryColor,
+          accentColor: branding.accentColor,
+          hasLogo: branding.hasLogo,
+        });
+        setBrandingError("");
+      } catch (error) {
+        if (!active) return;
+        setBrandingError(
+          error instanceof Error
+            ? error.message
+            : "Workspace branding could not be loaded.",
+        );
+      }
+    }
+
+    const refresh = () => void loadBranding();
+    refresh();
+    window.addEventListener(
+      "deadline-monitor-workspace-branding-updated",
+      refresh,
+    );
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "deadline-monitor-workspace-branding-updated",
+        refresh,
+      );
+    };
+  }, [selectionReady, selectedWorkspaceId]);
 
   useEffect(() => {
     if (!selectionReady) {
@@ -159,6 +232,10 @@ export default function ClientWorkspaceShell({
             result.organisation.jobTitle,
           isSeniorManager:
             result.organisation.role === "client_administrator",
+          workspaceType:
+            typeof result.organisation.workspaceType === "string"
+              ? result.organisation.workspaceType
+              : "",
         });
       } catch {
         if (!active) {
@@ -270,7 +347,7 @@ export default function ClientWorkspaceShell({
 
   return (
     <div
-      className="flex h-[100dvh] overflow-hidden bg-slate-50"
+      className="client-workspace-shell flex h-[100dvh] overflow-hidden bg-slate-50"
       onKeyDown={handleNavigationKeyDown}
     >
       {mobileNavigationOpen && (
@@ -286,6 +363,28 @@ export default function ClientWorkspaceShell({
 
       <ClientSidebar
       workspaceId={selectedWorkspaceId}
+        workspaceType={
+          contextIsCurrent && contextState.status === "ready"
+            ? contextState.workspaceType
+            : ""
+        }
+        primaryBrandColor={
+          workspaceBranding?.workspaceId === selectedWorkspaceId
+            ? workspaceBranding.primaryColor
+            : null
+        }
+        accentBrandColor={
+          workspaceBranding?.workspaceId === selectedWorkspaceId
+            ? workspaceBranding.accentColor
+            : null
+        }
+        brandLogoUrl={
+          selectedWorkspaceId &&
+          workspaceBranding?.workspaceId === selectedWorkspaceId &&
+          workspaceBranding.hasLogo
+            ? `/api/client/branding/logo?workspace=${encodeURIComponent(selectedWorkspaceId)}`
+            : undefined
+        }
         mobileOpen={mobileNavigationOpen}
         onNavigate={() =>
           setMobileNavigationOpen(false)
@@ -313,7 +412,7 @@ export default function ClientWorkspaceShell({
 
       <div
         inert={mobileNavigationOpen}
-        className="flex min-w-0 flex-1 flex-col overflow-hidden"
+        className="client-workspace-shell-content flex min-w-0 flex-1 flex-col overflow-hidden"
       >
         <ClientHeader
           title={title}
@@ -327,7 +426,8 @@ export default function ClientWorkspaceShell({
           }
         />
 
-        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-slate-50">
+        <main className="client-workspace-shell-main min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-slate-50">
+          {brandingError && <p role="alert" className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">{brandingError}</p>}
           {process.env.NODE_ENV !==
             "production" && (
             <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950 sm:px-6">
@@ -363,6 +463,10 @@ export default function ClientWorkspaceShell({
       </div>
     </div>
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function getWorkspaceErrorMessage(
@@ -409,6 +513,7 @@ function isClientWorkspaceResponse(
   organisation: {
     id: string;
     name: string;
+    workspaceType: string;
     role:
       | "client_administrator"
       | "client_user";

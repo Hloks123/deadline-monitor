@@ -40,10 +40,12 @@ export type ClientAssignedTask = {
   title: string;
   description: string | null;
   due_date: string | null;
-  priority: "low" | "medium" | "high";
+  priority: "low" | "medium" | "high" | "none";
   status: string;
   response_note: string | null;
   updated_at: string;
+  requires_completion_evidence?: boolean;
+  has_voice_note?: boolean;
 };
 
 export type ClientWorkspaceMemberRole =
@@ -73,6 +75,10 @@ export type ClientWorkspaceData = {
   notifications: ClientNotification[];
   auditEvents: AuditEvent[];
   workspaceState: ClientWorkspaceState;
+};
+
+export type ClientWorkspaceDataOptions = {
+  includePrototypeWork?: boolean;
 };
 
 const emptyData: ClientWorkspaceData = {
@@ -105,7 +111,11 @@ const emptyData: ClientWorkspaceData = {
   },
 };
 
-export default function useClientWorkspaceData() {
+export default function useClientWorkspaceData(
+  options: ClientWorkspaceDataOptions = {},
+) {
+  const includePrototypeWork =
+    options.includePrototypeWork ?? true;
   const {
     ready: selectionReady,
     workspaceId: selectedWorkspaceId,
@@ -120,6 +130,7 @@ export default function useClientWorkspaceData() {
     let active = true;
 
     function loadLocalData() {
+      if (!includePrototypeWork) return;
       setData((current) => ({
         ...current,
         organisation:
@@ -234,22 +245,17 @@ export default function useClientWorkspaceData() {
           userEmail: user.email,
         } as const;
 
-        const prototype =
-          resolvePrototypeClientForOrganisation(
-            context.id,
-            context.name,
-          );
+        const prototype = resolvePrototypeClientForOrganisation(
+          context.id,
+          context.name,
+        );
 
         if (!active) {
           return;
         }
 
-        setAuthenticatedClientOrganisation(
-          context,
-          prototype?.id,
-        );
-
-        ensureClientWorkspaceDemoData();
+        setAuthenticatedClientOrganisation(context, prototype?.id);
+        if (includePrototypeWork) ensureClientWorkspaceDemoData();
 
         confirmWorkspace(context.id);
 
@@ -288,21 +294,29 @@ export default function useClientWorkspaceData() {
           isSeniorManager:
             organisation.isSeniorManager,
           role: organisation.role,
-          organisation:
-            getClientWorkspaceOrganisation(),
+          organisation: includePrototypeWork
+            ? getClientWorkspaceOrganisation()
+            : undefined,
           records: parseRecords(
             result.records,
             context.id,
           ),
           team,
-          tasks: getClientWorkspaceTasks(),
-          occurrences:
-            getClientWorkspaceOccurrences(),
-          notifications:
-            getClientWorkspaceNotifications(),
-          auditEvents: getAuditEvents(),
-          workspaceState:
-            getClientWorkspaceState(),
+          tasks: includePrototypeWork
+            ? getClientWorkspaceTasks()
+            : [],
+          occurrences: includePrototypeWork
+            ? getClientWorkspaceOccurrences()
+            : [],
+          notifications: includePrototypeWork
+            ? getClientWorkspaceNotifications()
+            : [],
+          auditEvents: includePrototypeWork
+            ? getAuditEvents()
+            : [],
+          workspaceState: includePrototypeWork
+            ? getClientWorkspaceState()
+            : emptyData.workspaceState,
         });
       } catch (error) {
         if (!active) {
@@ -326,24 +340,29 @@ export default function useClientWorkspaceData() {
 
     void loadWorkspace();
 
-    window.addEventListener(
-      "deadline-monitor-updated",
-      loadLocalData,
-    );
+    if (includePrototypeWork) {
+      window.addEventListener(
+        "deadline-monitor-updated",
+        loadLocalData,
+      );
+    }
 
     return () => {
       active = false;
 
-      window.removeEventListener(
-        "deadline-monitor-updated",
-        loadLocalData,
-      );
+      if (includePrototypeWork) {
+        window.removeEventListener(
+          "deadline-monitor-updated",
+          loadLocalData,
+        );
+      }
     };
   }, [
     selectionReady,
     selectedWorkspaceId,
     confirmWorkspace,
     rejectWorkspace,
+    includePrototypeWork,
   ]);
 
   useEffect(() => {
@@ -381,11 +400,12 @@ export default function useClientWorkspaceData() {
           !isRecord(result) ||
           !Array.isArray(result.tasks)
         ) {
+          const message = isRecord(result) &&
+            typeof result.error === "string"
+            ? result.error
+            : "Company tasks could not be loaded.";
           throw new Error(
-            isRecord(result) &&
-              typeof result.error === "string"
-              ? result.error
-              : "Company tasks could not be loaded.",
+            `GET /api/client/tasks failed with HTTP ${response.status}: ${message}`,
           );
         }
 
@@ -527,12 +547,17 @@ export function isClientAssignedTask(
       value.due_date === null) &&
     (value.priority === "low" ||
       value.priority === "medium" ||
-      value.priority === "high") &&
+      value.priority === "high" ||
+      value.priority === "none") &&
     typeof value.status === "string" &&
     (typeof value.response_note ===
       "string" ||
       value.response_note === null) &&
-    typeof value.updated_at === "string"
+    typeof value.updated_at === "string" &&
+    (value.requires_completion_evidence === undefined ||
+      typeof value.requires_completion_evidence === "boolean") &&
+    (value.has_voice_note === undefined ||
+      typeof value.has_voice_note === "boolean")
   );
 }
 

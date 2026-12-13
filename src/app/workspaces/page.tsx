@@ -40,6 +40,7 @@ const [workspaceType, setWorkspaceType] = useState<WorkspaceType>("company");
 const [registrationNumber, setRegistrationNumber] = useState("");
 const [creatingWorkspace, setCreatingWorkspace] = useState(false);
 const [createError, setCreateError] = useState("");
+const [createdWorkspace, setCreatedWorkspace] = useState<null | { id: string; name: string }>(null);
 
 
   useEffect(() => {
@@ -114,10 +115,19 @@ const [createError, setCreateError] = useState("");
       return;
     }
 
+    const created =
+      isRecord(result) &&
+      isRecord(result.workspace) &&
+      typeof result.workspace.id === "string" &&
+      typeof result.workspace.name === "string"
+        ? { id: result.workspace.id, name: result.workspace.name }
+        : null;
+
     setWorkspaceName("");
     setWorkspaceType("company");
     setRegistrationNumber("");
     setShowCreateWorkspace(false);
+    setCreatedWorkspace(created);
 
     const refreshResponse = await fetch("/api/workspaces", {
       cache: "no-store",
@@ -187,6 +197,28 @@ const [createError, setCreateError] = useState("");
 </header>
 
       <section className="mx-auto max-w-5xl space-y-5 px-5 py-8">
+      {createdWorkspace && (
+        <div role="status" className="flex flex-col gap-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-bold text-emerald-950">Workspace created successfully.</h2>
+            <p className="mt-1 text-sm text-emerald-800">{createdWorkspace.name}</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href={`/client/team?workspace=${encodeURIComponent(createdWorkspace.id)}`}
+              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-teal-700 px-4 font-semibold text-teal-800"
+            >
+              Add Members
+            </Link>
+            <Link
+              href={`/client/dashboard?workspace=${encodeURIComponent(createdWorkspace.id)}`}
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-4 font-semibold text-white"
+            >
+              Go to Workspace
+            </Link>
+          </div>
+        </div>
+      )}
       {showCreateWorkspace && (
   <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
     <div className="flex items-start justify-between gap-4">
@@ -195,7 +227,7 @@ const [createError, setCreateError] = useState("");
           New Workspace
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          Create a separate area for a company, client, project or other work.
+          Create a separate Workspace for your company, department, project or other work.
         </p>
       </div>
 
@@ -218,7 +250,7 @@ const [createError, setCreateError] = useState("");
           type="text"
           value={workspaceName}
           onChange={(event) => setWorkspaceName(event.target.value)}
-          placeholder="Example: TNM Cargo"
+          placeholder="Enter Workspace name"
           maxLength={200}
           className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-4 font-normal text-slate-900"
         />
@@ -235,7 +267,6 @@ const [createError, setCreateError] = useState("");
         >
           <option value="company">Company</option>
           <option value="department">Department</option>
-          <option value="client">Client</option>
           <option value="project">Project</option>
           <option value="property">Property / Portfolio</option>
           <option value="fleet">Fleet / Assets</option>
@@ -375,6 +406,10 @@ const [createError, setCreateError] = useState("");
   return pageState.status === "error" && pageState.unauthenticated
     ? content
     : <WorkspacesNavigationShell>{content}</WorkspacesNavigationShell>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isWorkspaceListResponse(value: unknown): value is {

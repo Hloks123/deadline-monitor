@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ClientWorkspaceShell from "@/components/client/ClientWorkspaceShell";
 import ClientCalendarReports from "@/components/client/ClientCalendarReports";
+import WorkspaceDocumentBrandingFooter from "@/components/client/WorkspaceDocumentBrandingFooter";
+import WorkspaceReportPrintHeader from "@/components/client/WorkspaceReportPrintHeader";
 import useClientWorkspaceData from "@/components/client/useClientWorkspaceData";
 import {
   buildClientReportRows,
@@ -15,6 +17,18 @@ import {
   reportDisclaimer,
 } from "@/lib/clientReports";
 import { exportClientReport } from "@/lib/clientReports";
+import {
+  createWorkTrackerApi,
+  workTrackerFeatureEnabled,
+  workTrackerReportRows,
+  type WorkTrackerData,
+} from "@/lib/workTracker";
+import {
+  loadWorkspacePreparerSettings,
+  loadWorkspaceReportBranding,
+  type WorkspacePreparerSettings,
+  type WorkspaceReportBranding,
+} from "@/lib/pdfReportTemplate";
 import { CLIENT_WORKSPACE_ORGANISATION_ID } from "@/lib/clientWorkspaceConstants";
 import { clientBusinessToday, shiftClientDate } from "@/lib/clientWorkspaceSelectors";
 import type { ClientCalendarReportType } from "@/lib/clientCalendarReports";
@@ -32,6 +46,7 @@ type ReportLibraryItem = {
 };
 
 const categoryById: Record<string, ReportCategory> = {
+  "work-tracker": "Tasks & Work",
   "today-task-schedule": "Tasks & Work",
   "weekly-task-schedule": "Tasks & Work",
   "monthly-task-schedule": "Tasks & Work",
@@ -55,6 +70,7 @@ const categoryById: Record<string, ReportCategory> = {
 };
 
 const reportOrder = [
+  "work-tracker",
   "today-task-schedule",
   "weekly-task-schedule",
   "monthly-task-schedule",
@@ -200,6 +216,7 @@ export default function ClientReportsPage() {
 
 function ReportsContent({ refresh }: { refresh: () => void }) {
   const data = useClientWorkspaceData();
+  const workspaceId = data.workspaceState.organisationId;
   const today = currentDate();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof categories)[number]>("All Reports");
@@ -221,8 +238,68 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [printActive, setPrintActive] = useState(false);
+  const [brandingResult, setBrandingResult] = useState<{
+    workspaceId: string;
+    branding: WorkspaceReportBranding | null;
+    error: string;
+  } | null>(null);
+  const currentBrandingResult = data.ready && workspaceId && brandingResult?.workspaceId === workspaceId
+    ? brandingResult
+    : null;
+  const reportBranding = currentBrandingResult?.branding ?? null;
+  const brandingLoading = Boolean(data.ready && workspaceId && !currentBrandingResult);
+  const brandingError = currentBrandingResult?.error ?? "";
+  const [preparerResult, setPreparerResult] = useState<{
+    workspaceId: string;
+    settings: WorkspacePreparerSettings | null;
+    error: string;
+  } | null>(null);
+  const currentPreparerResult = data.ready && workspaceId && preparerResult?.workspaceId === workspaceId
+    ? preparerResult
+    : null;
+  const preparerSettings = currentPreparerResult?.settings ?? null;
+  const preparerLoading = Boolean(data.ready && workspaceId && !currentPreparerResult);
+  const [includePreparer, setIncludePreparer] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!data.ready || !workspaceId) {
+      return;
+    }
+
+    let active = true;
+    void loadWorkspaceReportBranding(workspaceId).then((branding) => {
+      if (active) setBrandingResult({ workspaceId, branding, error: "" });
+    }).catch(() => {
+      if (active) setBrandingResult({
+        workspaceId,
+        branding: null,
+        error: "Workspace branding could not be loaded. Reports are unavailable until access is restored.",
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [data.ready, workspaceId]);
+
+  useEffect(() => {
+    if (!data.ready || !workspaceId) return;
+    let active = true;
+    void loadWorkspacePreparerSettings(workspaceId).then((settings) => {
+      if (active) setPreparerResult({ workspaceId, settings, error: "" });
+    }).catch(() => {
+      if (active) setPreparerResult({
+        workspaceId,
+        settings: null,
+        error: "Authorised preparer details could not be loaded.",
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [data.ready, workspaceId]);
 
   const favoriteIds = useMemo(() => {
     try {
@@ -239,6 +316,35 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   }, [favoriteSnapshot]);
 
   const selectedReport = reportCatalog.find((report) => report.id === selectedId);
+  const [workTrackerResult, setWorkTrackerResult] = useState<{
+    workspaceId: string;
+    data: WorkTrackerData | null;
+    error: string;
+  } | null>(null);
+  useEffect(() => {
+    if (
+      !workTrackerFeatureEnabled ||
+      selectedReport?.id !== "work-tracker" ||
+      !data.ready ||
+      !workspaceId
+    ) return;
+    let active = true;
+    void createWorkTrackerApi().load(workspaceId).then((trackerData) => {
+      if (active) setWorkTrackerResult({ workspaceId, data: trackerData, error: "" });
+    }).catch((error) => {
+      if (active) setWorkTrackerResult({
+        workspaceId,
+        data: null,
+        error: error instanceof Error ? error.message : "Workspace Work Tracker report could not be loaded.",
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedReport?.id, data.ready, workspaceId]);
+  const currentWorkTrackerResult = workTrackerResult?.workspaceId === workspaceId
+    ? workTrackerResult
+    : null;
   const baseReport = selectedReport?.automaticPeriod
     ? baseReportMap.get(selectedReport.id)
     : undefined;
@@ -248,9 +354,15 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   const dateRangeError = period === "custom" && customStart > customEnd
     ? "The custom start date must be on or before the end date."
     : "";
-  const allRows = useMemo(() => selectedReport && dateRange
-    ? buildClientReportRows(selectedReport.id, data, dateRange)
-    : [], [selectedReport, data, dateRange]);
+  const allRows = useMemo(() => {
+    if (!selectedReport || !dateRange) return [];
+    if (selectedReport.id === "work-tracker" && workTrackerFeatureEnabled) {
+      return currentWorkTrackerResult?.data
+        ? workTrackerReportRows(currentWorkTrackerResult.data, dateRange)
+        : [];
+    }
+    return buildClientReportRows(selectedReport.id, data, dateRange);
+  }, [selectedReport, data, dateRange, currentWorkTrackerResult]);
   const rows = useMemo(() => filterClientReportRows(allRows, {
     status,
     category: recordCategory,
@@ -263,9 +375,21 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   const periodName = dateRange?.label || "";
   const dateError = Boolean(dateRangeError);
   const assignedDataRequired = selectedReport?.dataset === "tasks" || Boolean(selectedReport?.calendarType);
-  const reportDataLoading = !data.ready || (assignedDataRequired && !data.assignedTasksReady);
-  const reportDataError = data.error || (assignedDataRequired ? data.assignedTasksError : undefined);
+  const useServerWorkTracker = selectedReport?.id === "work-tracker" && workTrackerFeatureEnabled;
+  const standardTaskDataRequired = assignedDataRequired && !useServerWorkTracker;
+  const workTrackerLoading = useServerWorkTracker && !currentWorkTrackerResult;
+  const reportDataLoading = !data.ready ||
+    (standardTaskDataRequired && !data.assignedTasksReady) ||
+    workTrackerLoading;
+  const reportDataError = data.error ||
+    (standardTaskDataRequired ? data.assignedTasksError : undefined) ||
+    (useServerWorkTracker ? currentWorkTrackerResult?.error : undefined);
   const allDataReport = selectedReport?.id === "all-client-work" || selectedReport?.id === "all-monitored-records";
+  const displayedBranding = reportBranding || {
+    companyName: organisation,
+    primaryColor: "#0F766E",
+    accentColor: "#14B8A6",
+  };
 
   const matchingReports = useMemo(() => reportCatalog.filter((report) => {
     const matchesCategory = category === "All Reports" || report.category === category;
@@ -355,7 +479,7 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   }
 
   async function download(format: ClientReportFormat) {
-    if (!selectedReport || dateError || reportDataLoading || reportDataError || exporting || rows.length === 0) return;
+    if (!selectedReport || dateError || reportDataLoading || reportDataError || brandingLoading || brandingError || !reportBranding || exporting || rows.length === 0) return;
     setExporting(true);
     setExportError("");
     try {
@@ -366,6 +490,9 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
         periodLabel: periodName,
         columns,
         rows,
+        workspaceId: data.workspaceState.organisationId,
+        branding: reportBranding,
+        includePreparer: includePreparer && Boolean(preparerSettings?.name.trim()),
       });
     } catch (error) {
       console.error("Could not export the selected client report.", error);
@@ -376,6 +503,7 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
   }
 
   function printReport() {
+    if (!reportBranding || brandingLoading || brandingError) return;
     setPrintActive(true);
     document.body.classList.add("client-report-print-active");
     window.addEventListener("afterprint", () => {
@@ -472,10 +600,10 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
       </main>
 
       {selectedReport && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-2 sm:p-6" onMouseDown={(event) => {
+        <div className="client-report-dialog-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-2 sm:p-6" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setSelectedId("");
         }}>
-          <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="selected-report-title" aria-describedby="selected-report-description" className="my-2 w-full max-w-6xl rounded-2xl bg-white shadow-2xl sm:my-6">
+          <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="selected-report-title" aria-describedby="selected-report-description" className="client-report-dialog my-2 w-full max-w-6xl rounded-2xl bg-white shadow-2xl sm:my-6">
             <header className="flex items-start gap-4 border-b border-slate-200 p-4 sm:p-6">
               <div className="min-w-0 flex-1">
                 <h2 id="selected-report-title" className="text-xl font-bold text-slate-950">{selectedReport.title}</h2>
@@ -484,16 +612,39 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
               <button ref={closeButtonRef} type="button" onClick={() => setSelectedId("")} aria-label="Close report" className="min-h-10 cursor-pointer rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">Close</button>
             </header>
 
+            {currentPreparerResult?.error && (
+              <p role="alert" className="mx-4 mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:mx-6">
+                {currentPreparerResult.error} Reports can still be generated without preparer branding.
+              </p>
+            )}
+            {preparerSettings?.name.trim() && (
+              <label className="mx-4 mt-4 flex items-center gap-2 text-sm text-slate-800 sm:mx-6">
+                <input
+                  type="checkbox"
+                  checked={includePreparer}
+                  disabled={preparerLoading}
+                  onChange={(event) => setIncludePreparer(event.target.checked)}
+                />
+                Include authorised preparer branding
+              </label>
+            )}
+
             {selectedReport.calendarType ? (
               <div className="max-h-[calc(100vh-7rem)] overflow-y-auto p-4 sm:p-6">
                 {reportDataError
                   ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{reportDataError}</p>
                   : reportDataLoading
                     ? <p role="status" className="p-5 text-sm text-slate-600">Loading organisation records and tasks…</p>
-                    : <ClientCalendarReports key={selectedReport.id} data={data} initialType={selectedReport.calendarType} />}
+                    : brandingLoading
+                      ? <p role="status" className="p-5 text-sm text-slate-600">Loading Workspace report branding…</p>
+                      : brandingError
+                        ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{brandingError}</p>
+                        : reportBranding
+                          ? <ClientCalendarReports key={selectedReport.id} data={data} branding={reportBranding} includePreparer={includePreparer && Boolean(preparerSettings?.name.trim())} preparerSettings={preparerSettings} initialType={selectedReport.calendarType} />
+                          : null}
               </div>
             ) : (
-              <div className="space-y-5 p-4 sm:p-6">
+              <div className="client-report-dialog-content space-y-5 p-4 sm:p-6">
                 <section aria-label="Report parameters" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {!allDataReport && <label className="text-sm font-semibold text-slate-700">Reporting period
                     <select value={period} onChange={(event) => setPeriod(event.target.value as ClientReportPeriod)} className="mt-1 min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
@@ -521,9 +672,11 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
                 {dateRangeError && <p role="alert" className="text-sm font-semibold text-red-800">{dateRangeError}</p>}
                 {reportDataError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{reportDataError}</p>}
                 {!reportDataError && reportDataLoading && <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Loading organisation records and tasks…</p>}
+                {brandingError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{brandingError}</p>}
+                {brandingLoading && <p role="status" className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Loading Workspace report branding…</p>}
                 {exportError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{exportError}</p>}
 
-                <section aria-label="Selected report preview" className="space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
+                <section aria-label="Selected report preview" className="client-report-print-preview space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="font-bold text-slate-950">{selectedReport.title}</h3>
@@ -531,9 +684,9 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {formats.map(([format, label]) => (
-                        <button key={format} type="button" disabled={exporting || dateError || reportDataLoading || Boolean(reportDataError) || rows.length === 0} onClick={() => void download(format)} className="min-h-10 cursor-pointer rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-900 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
+                        <button key={format} type="button" disabled={exporting || dateError || reportDataLoading || Boolean(reportDataError) || brandingLoading || Boolean(brandingError) || !reportBranding || rows.length === 0} onClick={() => void download(format)} className="min-h-10 cursor-pointer rounded-lg border border-teal-700 px-3 text-sm font-semibold text-teal-900 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">{label}</button>
                       ))}
-                      <button type="button" disabled={printActive || dateError || reportDataLoading || Boolean(reportDataError) || rows.length === 0} onClick={printReport} className="min-h-10 cursor-pointer rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">Print</button>
+                        <button type="button" disabled={printActive || dateError || reportDataLoading || Boolean(reportDataError) || brandingLoading || Boolean(brandingError) || !reportBranding || rows.length === 0} onClick={printReport} className="min-h-10 cursor-pointer rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">Print</button>
                     </div>
                   </div>
 
@@ -544,21 +697,26 @@ function ReportsContent({ refresh }: { refresh: () => void }) {
                   ) : rows.length === 0 ? (
                     <p role="status" className="cursor-default rounded-lg border border-amber-200 bg-amber-50 p-5 text-center text-sm font-semibold text-amber-950">No items match this report.</p>
                   ) : (
-                    <div id="client-report-print-root" className="overflow-x-auto">
-                      <header className="client-report-print-heading hidden">
-                        <p className="text-lg font-bold">Deadline-Monitor</p>
-                        <p>{organisation}</p>
-                        <h2 className="text-xl font-bold">{selectedReport.title}</h2>
-                        <p>{periodName} · {rows.length} item{rows.length === 1 ? "" : "s"}</p>
-                        <p>Generated {new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Johannesburg" }).format(new Date())}</p>
-                      </header>
+                    <div id="client-report-print-root" className="overflow-x-auto" data-report-id={selectedReport.id}>
+                      <WorkspaceReportPrintHeader
+                        className="client-report-print-heading hidden"
+                        branding={displayedBranding}
+                        title={selectedReport.title}
+                        details={`${organisation} · ${periodName} · ${rows.length} item${rows.length === 1 ? "" : "s"}`}
+                        generatedAt={new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Johannesburg" }).format(new Date())}
+                      />
+                      <WorkspaceDocumentBrandingFooter
+                        className="client-report-print-footer hidden"
+                        workspaceId={workspaceId}
+                        preparer={includePreparer ? preparerSettings : null}
+                      />
+                      <p className="client-report-print-disclaimer hidden mt-4 text-xs text-slate-600">{reportDisclaimer} Reports include only client-visible information belonging to this organisation. No confidential source documents or consultant-only details are included. <span className="font-semibold">Deadline Monitor</span></p>
                       <table className="w-full min-w-[680px] border-collapse text-left text-sm">
-                        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600"><tr>{columns.map((column) => <th key={column} scope="col" className="border-b border-slate-200 px-3 py-2">{column}</th>)}</tr></thead>
+                        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600" style={{ backgroundColor: reportBranding?.primaryColor, color: "#FFFFFF" }}><tr>{columns.map((column) => <th key={column} scope="col" className="border-b border-slate-200 px-3 py-2">{column}</th>)}</tr></thead>
                         <tbody className="divide-y divide-slate-100">
-                          {rows.map((row) => <tr key={`${row.organisationId}-${row.id}`}>{columns.map((column) => <td key={column} className="border-b border-slate-100 px-3 py-2 text-slate-700">{row.cells[column] ?? ""}</td>)}</tr>)}
+                          {rows.map((row) => <tr key={`${row.organisationId}-${row.id}`}>{columns.map((column) => <td key={column} data-label={selectedReport.id === "work-tracker" ? column : undefined} className="border-b border-slate-100 px-3 py-2 text-slate-700">{row.cells[column] ?? ""}</td>)}</tr>)}
                         </tbody>
                       </table>
-                      <p className="client-report-print-disclaimer hidden mt-4 text-xs text-slate-600">{reportDisclaimer} Reports include only client-visible information belonging to this organisation. No confidential source documents or consultant-only details are included.</p>
                     </div>
                   )}
                   {exporting && <p role="status" className="text-sm text-slate-600">Preparing download…</p>}

@@ -39,26 +39,28 @@ const {
   getGlobalNavigationItems,
 } = require("./globalNavigation.ts");
 
-test("exactly six Workspace navigation labels in approved order", () => {
+test("Workspace navigation labels include the approved client route order", () => {
   const labels = getWorkspaceNavigationLabels();
   assert.deepEqual(Array.from(labels), [
     "Overview",
     "Monitored Records",
     "Work / Tasks",
+    "Workspace Objectives",
     "Documents",
     "Reports",
     "Audit History",
   ]);
-  assert.equal(labels.length, 6);
+  assert.equal(labels.length, 7);
 });
 
-test("Manager client Workspace sees all six items with correct routes", () => {
+test("Manager client Workspace sees all seven items with correct routes", () => {
   const items = getWorkspaceNavigationItems("manager");
-  assert.equal(items.length, 6);
+  assert.equal(items.length, 7);
   assert.deepEqual(items.map((i) => i.label), [
     "Overview",
     "Monitored Records",
     "Work / Tasks",
+    "Workspace Objectives",
     "Documents",
     "Reports",
     "Audit History",
@@ -66,18 +68,20 @@ test("Manager client Workspace sees all six items with correct routes", () => {
   assert.equal(items[0].href, "/client/dashboard");
   assert.equal(items[1].href, "/client/records");
   assert.equal(items[2].href, "/client/work");
-  assert.equal(items[3].href, null);
-  assert.equal(items[4].href, "/client/reports");
-  assert.equal(items[5].href, "/client/audit-history");
+  assert.equal(items[3].href, "/client/workspace-objectives");
+  assert.equal(items[4].href, null);
+  assert.equal(items[5].href, "/client/reports");
+  assert.equal(items[6].href, "/client/audit-history");
 });
 
-test("Member client Workspace sees same six items", () => {
+test("Member client Workspace sees same seven items", () => {
   const items = getWorkspaceNavigationItems("member");
-  assert.equal(items.length, 6);
+  assert.equal(items.length, 7);
   assert.deepEqual(items.map((i) => i.label), [
     "Overview",
     "Monitored Records",
     "Work / Tasks",
+    "Workspace Objectives",
     "Documents",
     "Reports",
     "Audit History",
@@ -85,9 +89,10 @@ test("Member client Workspace sees same six items", () => {
   assert.equal(items[0].href, "/client/dashboard");
   assert.equal(items[1].href, "/client/records");
   assert.equal(items[2].href, "/client/work");
-  assert.equal(items[3].href, null);
-  assert.equal(items[4].href, "/client/reports");
-  assert.equal(items[5].href, "/client/audit-history");
+  assert.equal(items[3].href, "/client/workspace-objectives");
+  assert.equal(items[4].href, null);
+  assert.equal(items[5].href, "/client/reports");
+  assert.equal(items[6].href, "/client/audit-history");
 });
 
 test("Consultant Workspace sees all six items with existing routes", () => {
@@ -109,6 +114,36 @@ test("Consultant Workspace sees all six items with existing routes", () => {
   assert.equal(items[5].href, "/audit-history");
 });
 
+test("Team Performance is global and is not placed inside Workspace navigation", () => {
+  const workspaceId = "65648708-cf21-4de2-855f-814256f58e88";
+  for (const workspaceType of ["company", "department", "project", "property", "fleet", "personal", "other", "client"]) {
+    const items = getWorkspaceNavigationItems("manager", workspaceId, workspaceType);
+    assert.equal(items.some((item) => item.label === "Team Performance"), false, workspaceType);
+  }
+});
+
+test("Workspace Objectives appears between Work / Tasks and Documents for every client Workspace", () => {
+  const workspaceId = "65648708-cf21-4de2-855f-814256f58e88";
+  const workspaceTypes = ["company", "department", "project", "property", "fleet", "personal", "other", "client"];
+  for (const role of ["manager", "member"]) {
+    for (const workspaceType of workspaceTypes) {
+      const items = getWorkspaceNavigationItems(role, workspaceId, workspaceType);
+      assert.deepEqual(items.map((item) => item.label).slice(2, 5), [
+        "Work / Tasks",
+        "Workspace Objectives",
+        "Documents",
+      ]);
+      const objectives = items.find((item) => item.label === "Workspace Objectives");
+      assert.ok(objectives);
+      assert.equal(objectives.href, `/client/workspace-objectives?workspace=${workspaceId}`);
+    }
+  }
+  const withoutSelection = getWorkspaceNavigationItems("member").find(
+    (item) => item.label === "Workspace Objectives",
+  );
+  assert.equal(withoutSelection?.href, "/client/workspace-objectives");
+});
+
 test("Documents requires a selected Workspace for client roles and stays disabled for other roles", () => {
   const workspaceId = "65648708-cf21-4de2-855f-814256f58e88";
   for (const role of ["manager", "member"]) {
@@ -119,8 +154,11 @@ test("Documents requires a selected Workspace for client roles and stays disable
 
     const items = getWorkspaceNavigationItems(role, workspaceId);
     const documents = items.find((i) => i.label === "Documents");
+    const objectives = items.find((i) => i.label === "Workspace Objectives");
     assert.ok(documents, `Documents item exists for role: ${role}`);
     assert.equal(documents.href, `/client/documents?workspace=${workspaceId}`, `Documents preserves Workspace for role: ${role}`);
+    assert.ok(objectives, `Workspace Objectives item exists for role: ${role}`);
+    assert.equal(objectives.href, `/client/workspace-objectives?workspace=${workspaceId}`, `Workspace Objectives preserves Workspace for role: ${role}`);
   }
   for (const role of ["consultant", "admin"]) {
     const items = getWorkspaceNavigationItems(role, workspaceId);
@@ -201,6 +239,7 @@ test("isWorkspaceNavigationLabel validates labels", () => {
   assert.ok(isWorkspaceNavigationLabel("Overview"));
   assert.ok(isWorkspaceNavigationLabel("Monitored Records"));
   assert.ok(isWorkspaceNavigationLabel("Work / Tasks"));
+  assert.ok(isWorkspaceNavigationLabel("Workspace Objectives"));
   assert.ok(isWorkspaceNavigationLabel("Documents"));
   assert.ok(isWorkspaceNavigationLabel("Reports"));
   assert.ok(isWorkspaceNavigationLabel("Audit History"));

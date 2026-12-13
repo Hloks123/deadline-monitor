@@ -37,7 +37,7 @@ const {
   getClientProfileStorageKey,
   setAuthenticatedClientOrganisation,
 } = require("./clientWorkspaceConstants.ts");
-const { addResponsiblePerson, getClientWorkspaceState, saveWorkTracker, saveChecklistItem, updateChecklistItem } = require("./clientWorkspaceStore.ts");
+const { addResponsiblePerson, getClientWorkspaceState, getClientWorkspaceStateResult, saveWorkTracker, saveChecklistItem, updateChecklistItem } = require("./clientWorkspaceStore.ts");
 const { addAuditEvent, getAuditEvents } = require("./recordStore.ts");
 const {
   buildOperationalWorkspaces,
@@ -45,6 +45,7 @@ const {
 } = require("./operationalWorkspaces.ts");
 const {
   getWorkspaceTypeLabel,
+  isCompanyWorkspaceType,
   isWorkspaceType,
 } = require("./workspaceTypes.ts");
 
@@ -158,6 +159,143 @@ test("work tracker data remains available and isolated when switching organisati
     assert.deepEqual(clientB.items.map((item) => item.id), ["item-b"]);
     assert.deepEqual(clientB.people.map((person) => person.id), ["person-b"]);
     assert.equal(clientB.reminderPreference.time, "14:00");
+  } finally {
+    clearAuthenticatedClientOrganisation();
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousLocalStorage === undefined) delete global.localStorage;
+    else global.localStorage = previousLocalStorage;
+  }
+});
+
+test("unmapped authenticated Workspaces can save and reload checklist data in their own scope", () => {
+  const previousWindow = global.window;
+  const previousLocalStorage = global.localStorage;
+  const storage = new Map();
+  global.window = { dispatchEvent() {} };
+  global.localStorage = {
+    getItem(key) { return storage.get(key) ?? null; },
+    setItem(key, value) { storage.set(key, String(value)); },
+  };
+  try {
+    const workspace = {
+      ...organisations[0],
+      id: "fictional-unmapped-workspace",
+      name: "Fictional Unmapped Workspace",
+      userId: "fictional-user",
+    };
+    setAuthenticatedClientOrganisation(workspace);
+    const checklistInput = {
+      name: "Fictional checklist",
+      periodType: "Weekly tracker",
+      startDate: "2026-01-01",
+      endDate: "2026-01-07",
+      ownerId: "",
+      reminderPreference: "In-app only",
+      status: "Active",
+    };
+    const result = saveWorkTracker(checklistInput);
+    assert.equal(result.success, true);
+    assert.equal(result.tracker.organisationId, workspace.id);
+    assert.deepEqual(getClientWorkspaceState().trackers.map(({ name }) => name), ["Fictional checklist"]);
+
+    const edited = saveWorkTracker({
+      ...checklistInput,
+      name: "Fictional checklist edited",
+      description: "Existing details preserved during edit.",
+    }, result.tracker.id);
+    assert.equal(edited.success, true);
+    assert.equal(edited.tracker.createdAt, result.tracker.createdAt);
+    assert.deepEqual(getClientWorkspaceState().trackers.map(({ name }) => name), ["Fictional checklist edited"]);
+
+    const raw = storage.get(getClientProfileStorageKey("docmon_client_workspace_v1"));
+    assert.ok(raw);
+    assert.equal(JSON.parse(raw).organisationId, workspace.id);
+  } finally {
+    clearAuthenticatedClientOrganisation();
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousLocalStorage === undefined) delete global.localStorage;
+    else global.localStorage = previousLocalStorage;
+  }
+});
+
+test("corrupted checklist storage blocks writes and preserves the original value", () => {
+  const previousWindow = global.window;
+  const previousLocalStorage = global.localStorage;
+  const storage = new Map();
+  const corrupted = '{"trackers":';
+  let writeCount = 0;
+  global.window = { dispatchEvent() {} };
+  global.localStorage = {
+    getItem(storageKey) { return storage.get(storageKey) ?? null; },
+    setItem(storageKey, value) {
+      writeCount += 1;
+      storage.set(storageKey, String(value));
+    },
+  };
+  try {
+    setAuthenticatedClientOrganisation(organisations[0], "demo-construction");
+    const key = getClientProfileStorageKey("docmon_client_workspace_v1");
+    storage.set(key, corrupted);
+    const loaded = getClientWorkspaceStateResult();
+    assert.match(loaded.error, /could not be read safely/i);
+    assert.equal(saveWorkTracker({
+      name: "Must not overwrite",
+      periodType: "Weekly tracker",
+      startDate: "2026-01-01",
+      endDate: "2026-01-07",
+      ownerId: "",
+      reminderPreference: "In-app only",
+      status: "Active",
+    }).success, false);
+    assert.equal(saveChecklistItem({
+      trackerId: "missing",
+      task: "Must not overwrite",
+      responsiblePersonId: "",
+      targetDate: "2026-01-05",
+      status: "Not Started",
+      priority: "Medium",
+      reminderPreference: "In-app only",
+    }).success, false);
+    assert.equal(writeCount, 0);
+    assert.equal(storage.get(key), corrupted);
+  } finally {
+    clearAuthenticatedClientOrganisation();
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousLocalStorage === undefined) delete global.localStorage;
+    else global.localStorage = previousLocalStorage;
+  }
+});
+
+test("storage read failures cannot overwrite the existing checklist value", () => {
+  const previousWindow = global.window;
+  const previousLocalStorage = global.localStorage;
+  const original = '{"existing":"fictional"}';
+  let storedValue = original;
+  let writeCount = 0;
+  global.window = { dispatchEvent() {} };
+  global.localStorage = {
+    getItem() { throw new Error("Fictional storage read failure"); },
+    setItem(_key, value) { writeCount += 1; storedValue = String(value); },
+  };
+  try {
+    setAuthenticatedClientOrganisation(organisations[0], "demo-construction");
+    const loaded = getClientWorkspaceStateResult();
+    assert.match(loaded.error, /storage is unavailable/i);
+    const result = saveWorkTracker({
+      name: "Must not overwrite",
+      periodType: "Weekly tracker",
+      startDate: "2026-01-01",
+      endDate: "2026-01-07",
+      ownerId: "",
+      reminderPreference: "In-app only",
+      status: "Active",
+    });
+    assert.equal(result.success, false);
+    assert.equal(writeCount, 0);
+    assert.equal(storedValue, original);
   } finally {
     clearAuthenticatedClientOrganisation();
     if (previousWindow === undefined) delete global.window;
@@ -653,6 +791,23 @@ test("all approved Workspace types map to their display labels", () => {
     assert.equal(isWorkspaceType(value), true);
     assert.equal(getWorkspaceTypeLabel(value), label);
   }
+});
+
+test("only Company Workspaces pass the payroll classification guard", () => {
+  assert.equal(isCompanyWorkspaceType("company"), true);
+  for (const value of [
+    "department",
+    "client",
+    "project",
+    "property",
+    "fleet",
+    "personal",
+    "other",
+  ]) {
+    assert.equal(isCompanyWorkspaceType(value), false, value);
+  }
+  assert.equal(isCompanyWorkspaceType(null), false);
+  assert.equal(isCompanyWorkspaceType("Company"), false);
 });
 
 test("existing organisations backfilled as Company expose the Company type", () => {

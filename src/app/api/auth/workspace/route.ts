@@ -14,6 +14,7 @@ export async function GET() {
   return NextResponse.json(
     {
       status: access.status,
+      userId: access.userId,
       destination: getWorkspacePath(access),
       displayName: access.displayName,
       platformRoles: access.platformRoles,

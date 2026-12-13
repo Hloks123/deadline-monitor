@@ -61,6 +61,7 @@ const MODULES = [
   ["Overview", "/client/dashboard"],
   ["Monitored Records", "/client/records"],
   ["Work / Tasks", "/client/work"],
+  ["Workspace Objectives", "/client/workspace-objectives"],
   ["Documents", "/client/documents"],
   ["Reports", "/client/reports"],
   ["Audit History", "/client/audit-history"],

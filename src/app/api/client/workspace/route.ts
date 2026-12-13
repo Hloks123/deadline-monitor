@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     await Promise.all([
       supabase
         .from("organisations")
-        .select("id, name")
+        .select("id, name, workspace_type")
         .eq("id", selectedWorkspaceId)
         .eq("status", "active")
         .maybeSingle(),
@@ -204,6 +204,7 @@ export async function GET(request: Request) {
       organisation: {
         id: organisationResult.data.id,
         name: organisationResult.data.name,
+        workspaceType: organisationResult.data.workspace_type,
         role: membership.role,
         isSeniorManager:
           membership.isPrimary,
