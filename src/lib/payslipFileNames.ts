@@ -9,10 +9,12 @@ function safePart(value: string) {
   const cleaned = value
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9._-]+/gi, "_")
-    .replace(/_+/g, "_")
-    .replace(/^[._-]+|[._-]+$/g, "")
-    .slice(0, 80);
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+
   return cleaned || "unknown";
 }
 
@@ -24,11 +26,15 @@ export function payslipFileName(
     safePart(identity.employeeNumber),
     safePart(identity.employeeName),
     safePart(identity.payrollPeriod),
-  ].join("_");
-  const version = options.includeVersion && Number.isSafeInteger(identity.versionNumber) &&
+  ].join("-");
+
+  const version =
+    options.includeVersion &&
+    Number.isSafeInteger(identity.versionNumber) &&
     (identity.versionNumber ?? 0) > 1
-    ? `_v${identity.versionNumber}`
-    : "";
+      ? `-v${identity.versionNumber}`
+      : "";
+
   return `${base}${version}.pdf`;
 }
 
@@ -37,19 +43,25 @@ export function uniquePayslipFileNames(
   options: { includeVersion?: boolean } = {},
 ) {
   const used = new Set<string>();
+
   return identities.map((identity) => {
     const base = payslipFileName(identity, options);
-    if (!used.has(base.toLocaleLowerCase("en-US"))) {
-      used.add(base.toLocaleLowerCase("en-US"));
+    const key = base.toLocaleLowerCase("en-US");
+
+    if (!used.has(key)) {
+      used.add(key);
       return base;
     }
+
     const stem = base.slice(0, -4);
     let suffix = 2;
-    let candidate = `${stem}_${suffix}.pdf`;
+    let candidate = `${stem}-${suffix}.pdf`;
+
     while (used.has(candidate.toLocaleLowerCase("en-US"))) {
       suffix += 1;
-      candidate = `${stem}_${suffix}.pdf`;
+      candidate = `${stem}-${suffix}.pdf`;
     }
+
     used.add(candidate.toLocaleLowerCase("en-US"));
     return candidate;
   });
